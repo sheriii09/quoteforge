@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
   FolderOpen,
   Pause,
   Play,
@@ -11,7 +12,7 @@ import {
 import { CANVAS_PRESETS, QUOTE_CATEGORIES } from '../../shared/constants';
 import { formatBatchFilename } from '../../shared/utils';
 import { useApp } from '../context/AppContext';
-import { api } from '../lib/api';
+import { api, assetUrl } from '../lib/api';
 import { renderCardToDataUrl } from '../lib/cardRenderer';
 
 interface JobStatus {
@@ -60,6 +61,7 @@ export const BatchView: React.FC = () => {
   const [paused, setPaused] = useState(false);
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [lastOutputDir, setLastOutputDir] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>('');
 
   const pausedRef = useRef(false);
   const cancelRef = useRef(false);
@@ -102,6 +104,55 @@ export const BatchView: React.FC = () => {
     for (const b of backgrounds) s.add(b.folder || 'General');
     return Array.from(s);
   }, [backgrounds]);
+
+  // Live preview of the selected style + background + first quote
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const tpl = templates.find((t) => t.id === templateId) || templates[0];
+      if (!tpl) return;
+      const preset = CANVAS_PRESETS.find((p) => p.id === selectedSizes[0]) || CANVAS_PRESETS[1];
+      const cfg = JSON.parse(JSON.stringify(tpl.config));
+      cfg.canvasWidth = preset.width;
+      cfg.canvasHeight = preset.height;
+      cfg.textBlock.width = Math.round(preset.width * 0.8);
+      cfg.textBlock.x = Math.round(preset.width * 0.1);
+      cfg.textBlock.y = Math.round(preset.height * 0.3);
+      cfg.textBlock.height = Math.round(preset.height * 0.4);
+
+      if (bgRule === 'single') {
+        const b = backgrounds.find((x) => x.id === singleBgId);
+        if (b) {
+          cfg.background.id = b.id;
+          cfg.background.filePath = b.filePath;
+        }
+      } else if (bgRule === 'random-collection' && bgCollection !== 'All') {
+        const pool = backgrounds.filter((b) => b.folder === bgCollection);
+        if (pool[0]) {
+          cfg.background.id = pool[0].id;
+          cfg.background.filePath = pool[0].filePath;
+        }
+      }
+
+      const sampleQuote = targetQuotes[0];
+      const url = await renderCardToDataUrl({
+        quoteText: sampleQuote?.text || 'Pure soul always wins in the end.',
+        authorText: sampleQuote?.author || '',
+        highlights: sampleQuote?.highlights?.length
+          ? sampleQuote.highlights
+          : [{ id: 'p', start: 0, end: 9, color: cfg.decorations?.color || '#E5B84B', bold: true }],
+        config: cfg,
+        brand: activeBrand,
+        scale: 0.28,
+        format: 'jpg',
+        quality: 0.8,
+      });
+      if (!cancelled) setPreviewUrl(url);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId, bgRule, bgCollection, singleBgId, selectedSizes, targetQuotes, templates, backgrounds, activeBrand]);
 
   const runBatch = async (onlyFailed = false) => {
     if (targetQuotes.length === 0) {
@@ -387,16 +438,52 @@ export const BatchView: React.FC = () => {
           )}
 
           {bgRule === 'single' && (
-            <select
-              value={singleBgId}
-              onChange={(e) => setSingleBgId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
-            >
-              {backgrounds.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
+            <div className="space-y-2">
+              <select
+                value={singleBgId}
+                onChange={(e) => setSingleBgId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+              >
+                {backgrounds.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+              <div className="grid grid-cols-5 gap-1.5 max-h-24 overflow-y-auto pr-1">
+                {backgrounds.slice(0, 15).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setSingleBgId(b.id)}
+                    title={b.name}
+                    className={`aspect-square rounded-lg overflow-hidden border-2 ${
+                      singleBgId === b.id ? 'border-gold-500' : 'border-zinc-800'
+                    }`}
+                  >
+                    <img src={assetUrl(b.filePath)} alt={b.name} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
+
+          {/* Live Style & Background Preview */}
+          <div className="pt-2 border-t border-zinc-800">
+            <div className="text-[11px] text-zinc-400 mb-2 flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-gold-400" />
+              Live Style &amp; Background Preview
+            </div>
+            <div className="rounded-xl bg-surface-950 border border-zinc-800 p-2 flex items-center justify-center min-h-[180px]">
+              {previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt="Batch style preview"
+                  className="max-h-52 rounded-lg object-contain shadow-lg"
+                />
+              ) : (
+                <span className="text-xs text-zinc-500">Rendering preview...</span>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Output Settings */}
