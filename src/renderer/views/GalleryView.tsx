@@ -151,89 +151,109 @@ export const GalleryView: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          {filtered.map((item) => (
-            <div
-              key={item.id}
-              draggable={item.type === 'card'}
-              onDragStart={(e) => {
-                e.preventDefault();
-                api.gallery.startDrag(item.filePath);
-              }}
-              className="group rounded-2xl overflow-hidden bg-surface-900 border border-zinc-800 hover:border-gold-500/50 transition flex flex-col"
-            >
-              <div className="relative aspect-[4/5] bg-surface-950">
-                {item.type === 'card' ? (
-                  <img src={assetUrl(item.filePath)} alt="Card" loading="lazy" className="w-full h-full object-cover" />
-                ) : (
-                  <video src={assetUrl(item.filePath)} controls className="w-full h-full object-cover" />
-                )}
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(item.id)}
-                  onChange={() => toggleSelect(item.id)}
-                  className="absolute top-2.5 left-2.5 accent-gold-500 w-4 h-4"
-                />
-                <button
-                  onClick={async () => {
-                    await api.gallery.toggleFavorite(item.id, !item.favorite);
-                    await refreshAll();
-                  }}
-                  className={`absolute top-2.5 right-2.5 p-1 rounded-lg bg-black/60 ${
-                    item.favorite ? 'text-gold-400' : 'text-zinc-400'
-                  }`}
-                >
-                  <Star className="w-3.5 h-3.5 fill-current" />
-                </button>
-              </div>
-
-              <div className="p-3 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span className="uppercase font-medium text-zinc-300 flex items-center gap-1">
-                    {item.type === 'reel' && <Film className="w-3 h-3 text-purple-400" />}
-                    {item.format} • {item.width}×{item.height}
-                  </span>
-                  <span>{item.createdAt.slice(0, 10)}</span>
+          {filtered.map((item) => {
+            const isSelected = selectedIds.has(item.id);
+            return (
+              <div
+                key={item.id}
+                draggable={item.type === 'card' && selectedIds.size === 0}
+                onDragStart={(e) => {
+                  e.preventDefault();
+                  api.gallery.startDrag(item.filePath);
+                }}
+                onClick={() => {
+                  if (selectedIds.size > 0) {
+                    toggleSelect(item.id);
+                  }
+                }}
+                className={`group rounded-2xl overflow-hidden bg-surface-900 border transition flex flex-col ${
+                  selectedIds.size > 0 ? 'cursor-pointer' : ''
+                } ${
+                  isSelected
+                    ? 'border-gold-500 ring-2 ring-gold-500/40'
+                    : 'border-zinc-800 hover:border-gold-500/50'
+                }`}
+              >
+                <div className="relative aspect-[4/5] bg-surface-950">
+                  {item.type === 'card' ? (
+                    <img src={assetUrl(item.filePath)} alt="Card" loading="lazy" className="w-full h-full object-cover" />
+                  ) : (
+                    <video
+                      src={assetUrl(item.filePath)}
+                      controls={selectedIds.size === 0}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggleSelect(item.id)}
+                    className="absolute top-2.5 left-2.5 accent-gold-500 w-4 h-4 cursor-pointer"
+                  />
+                  <button
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      await api.gallery.toggleFavorite(item.id, !item.favorite);
+                      await refreshAll();
+                    }}
+                    className={`absolute top-2.5 right-2.5 p-1 rounded-lg bg-black/60 ${
+                      item.favorite ? 'text-gold-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    <Star className="w-3.5 h-3.5 fill-current" />
+                  </button>
                 </div>
 
-                <div className="flex items-center justify-between gap-1 pt-1">
-                  {item.projectState && (
+                <div className="p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span className="uppercase font-medium text-zinc-300 flex items-center gap-1">
+                      {item.type === 'reel' && <Film className="w-3 h-3 text-purple-400" />}
+                      {item.format} • {item.width}×{item.height}
+                    </span>
+                    <span>{item.createdAt.slice(0, 10)}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 pt-1" onClick={(e) => e.stopPropagation()}>
+                    {item.projectState && (
+                      <button
+                        onClick={() => openGalleryItemInEditor(item)}
+                        className="flex-1 py-1.5 rounded-lg bg-gold-500 hover:bg-gold-400 text-black font-semibold text-[11px] flex items-center justify-center gap-1"
+                      >
+                        <Edit3 className="w-3 h-3" /> Edit
+                      </button>
+                    )}
+                    {item.type === 'card' && (
+                      <button
+                        title="Copy to Clipboard"
+                        onClick={async () => {
+                          const ok = await api.gallery.copyToClipboard(item.filePath);
+                          if (ok) toast('Copied image to clipboard!', 'success');
+                        }}
+                        className="p-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
-                      onClick={() => openGalleryItemInEditor(item)}
-                      className="flex-1 py-1.5 rounded-lg bg-gold-500 hover:bg-gold-400 text-black font-semibold text-[11px] flex items-center justify-center gap-1"
-                    >
-                      <Edit3 className="w-3 h-3" /> Edit
-                    </button>
-                  )}
-                  {item.type === 'card' && (
-                    <button
-                      title="Copy to Clipboard"
-                      onClick={async () => {
-                        const ok = await api.gallery.copyToClipboard(item.filePath);
-                        if (ok) toast('Copied image to clipboard!', 'success');
-                      }}
+                      title="Open File Location"
+                      onClick={() => api.gallery.openFileLocation(item.filePath)}
                       className="p-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <FolderOpen className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                  <button
-                    title="Open File Location"
-                    onClick={() => api.gallery.openFileLocation(item.filePath)}
-                    className="p-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-zinc-300"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    title="Delete"
-                    onClick={() => setPendingDeleteIds([item.id])}
-                    className="p-1.5 rounded-lg bg-surface-800 hover:bg-red-600/30 text-zinc-400 hover:text-red-300"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    <button
+                      title="Delete"
+                      onClick={() => setPendingDeleteIds([item.id])}
+                      className="p-1.5 rounded-lg bg-surface-800 hover:bg-red-600/30 text-zinc-400 hover:text-red-300"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
