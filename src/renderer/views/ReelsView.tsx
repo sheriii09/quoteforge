@@ -93,6 +93,30 @@ export const ReelsView: React.FC = () => {
       let lastOut = '';
       let renderedCount = 0;
 
+      const runParallelReels = async <T,>(
+        items: T[],
+        concurrency: number,
+        worker: (item: T, idx: number) => Promise<string>
+      ) => {
+        let nextIdx = 0;
+        let doneCount = 0;
+        const total = items.length;
+        setProgressMsg(`Rendering ${total} reels in parallel...`);
+
+        const runners = Array.from({ length: Math.min(concurrency, total) }, async () => {
+          while (nextIdx < total) {
+            const idx = nextIdx++;
+            const out = await worker(items[idx], idx);
+            lastOut = out;
+            renderedCount++;
+            doneCount++;
+            setProgress(Math.round((doneCount / total) * 100));
+            setProgressMsg(`Rendered ${doneCount} / ${total} reels...`);
+          }
+        });
+        await Promise.all(runners);
+      };
+
       if (sourceMode === 'gallery-all') {
         const targetsToRender = selectedGalleryCards;
         if (targetsToRender.length === 0) {
@@ -100,9 +124,7 @@ export const ReelsView: React.FC = () => {
           setRendering(false);
           return;
         }
-        for (let i = 0; i < targetsToRender.length; i++) {
-          const card = targetsToRender[i];
-          setProgressMsg(`Animating Gallery card ${i + 1} of ${targetsToRender.length}...`);
+        await runParallelReels(targetsToRender, 4, async (card, i) => {
           let bgPng = '';
           let fgPng = '';
           let quoteText = '';
@@ -178,18 +200,15 @@ export const ReelsView: React.FC = () => {
             quoteId: card.quoteId || null,
             projectState: card.projectState || null,
           });
-          lastOut = res.outPath;
-          renderedCount++;
-        }
+          return res.outPath;
+        });
       } else {
         const targets =
           sourceMode === 'quotes-batch' && batchCount > 1
             ? quotes.slice(0, batchCount)
             : [{ id: editorQuoteId, text: editorText, author: editorAuthor, highlights: editorHighlights }];
 
-        for (let i = 0; i < targets.length; i++) {
-          const q = targets[i];
-          setProgressMsg(`Rendering reel ${i + 1} of ${targets.length}...`);
+        await runParallelReels(targets, 4, async (q, i) => {
           const cfg = JSON.parse(JSON.stringify(editorConfig));
           cfg.canvasWidth = w;
           cfg.canvasHeight = h;
@@ -237,9 +256,8 @@ export const ReelsView: React.FC = () => {
             quoteId: q.id || null,
             projectState: JSON.stringify({ quoteId: q.id, text: q.text, author: q.author, highlights: q.highlights, config: cfg }),
           });
-          lastOut = res.outPath;
-          renderedCount++;
-        }
+          return res.outPath;
+        });
       }
 
       setLastReelPath(lastOut);
