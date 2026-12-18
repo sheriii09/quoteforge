@@ -3,7 +3,9 @@ import { BrandProfile, EditorProjectConfig, HighlightGroup } from '../../shared/
 import {
   applyTextTransform,
   calculateAutoFitFontSize,
+  hexToRgb,
   parseHighlightedSegments,
+  relativeLuminance,
   resolveDirection,
   smartLineBreak,
 } from '../../shared/utils';
@@ -154,9 +156,43 @@ export async function renderCardToDataUrl(opts: RenderCardOptions): Promise<stri
     }
   }
 
+  // Sample actual rendered background luminance behind the text box to guarantee readability
+  let sampledBgLuminance: number | null = null;
+  if (mode === 'all') {
+    try {
+      const tbSample = opts.config.textBlock;
+      const sx = Math.max(0, Math.min(canvas.width - 1, Math.round(tbSample.x * scale)));
+      const sy = Math.max(0, Math.min(canvas.height - 1, Math.round(tbSample.y * scale)));
+      const sw = Math.max(1, Math.min(canvas.width - sx, Math.round(tbSample.width * scale)));
+      const sh = Math.max(1, Math.min(canvas.height - sy, Math.round(tbSample.height * scale)));
+      const imgData = ctx.getImageData(sx, sy, sw, sh).data;
+      let lumSum = 0;
+      let count = 0;
+      const step = Math.max(4, Math.floor(imgData.length / 4 / 200)) * 4;
+      for (let idx = 0; idx < imgData.length; idx += step) {
+        lumSum += relativeLuminance(imgData[idx], imgData[idx + 1], imgData[idx + 2]);
+        count++;
+      }
+      if (count > 0) sampledBgLuminance = lumSum / count;
+    } catch {
+      // Ignore if tainted canvas
+    }
+  }
+
   // 2. FOREGROUND (TEXT, DECORATIONS, AUTHOR, WATERMARK, EXTRA)
   if (mode === 'all' || mode === 'fg-only') {
-    const tb = opts.config.textBlock;
+    const tb = { ...opts.config.textBlock };
+    if (sampledBgLuminance !== null && !tb.bgBox.enabled) {
+      const fgRgb = hexToRgb(tb.color);
+      const fgLum = relativeLuminance(fgRgb.r, fgRgb.g, fgRgb.b);
+      if (sampledBgLuminance < 0.35 && fgLum < 0.35) {
+        tb.color = '#F8F6F0';
+        tb.shadow = { enabled: true, color: 'rgba(0,0,0,0.8)', blur: 18, offsetX: 0, offsetY: 4 };
+      } else if (sampledBgLuminance > 0.6 && fgLum > 0.6) {
+        tb.color = '#18181B';
+        tb.shadow = { ...tb.shadow, enabled: false };
+      }
+    }
     const rawText = applyTextTransform(opts.quoteText || '', tb.textTransform);
     const dir = resolveDirection(rawText, tb.rtl);
 
