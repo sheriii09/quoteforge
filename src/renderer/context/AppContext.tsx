@@ -87,6 +87,7 @@ interface AppContextValue {
   loading: boolean;
 
   // Auto-updater persistent state
+  appVersion: string;
   updateStatus: { status: string; message?: string; version?: string; percent?: number };
   setUpdateStatus: React.Dispatch<React.SetStateAction<{ status: string; message?: string; version?: string; percent?: number }>>;
 }
@@ -128,6 +129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [appVersion, setAppVersion] = useState<string>('1.0.0');
   const [updateStatus, setUpdateStatus] = useState<{
     status: string;
     message?: string;
@@ -136,6 +138,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }>({ status: 'idle' });
 
   useEffect(() => {
+    api.updater.getStatus().then((info) => {
+      if (info?.currentVersion) setAppVersion(info.currentVersion);
+      if (info?.status && info.status !== 'idle') setUpdateStatus(info);
+    }).catch(() => {});
     const unsub = api.updater.onStatus((data) => setUpdateStatus(data));
     return unsub;
   }, []);
@@ -319,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toast,
         confirm,
         loading,
+        appVersion,
         updateStatus,
         setUpdateStatus,
       }}

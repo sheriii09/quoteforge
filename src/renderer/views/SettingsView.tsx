@@ -31,6 +31,7 @@ export const SettingsView: React.FC = () => {
     setShowOnboarding,
     toast,
     confirm,
+    appVersion,
     updateStatus,
     setUpdateStatus,
   } = useApp();
@@ -434,7 +435,7 @@ export const SettingsView: React.FC = () => {
             Auto-backup on app close
           </label>
           <div className="text-[11px] text-zinc-500 pt-1">
-            QuoteForge v1.0.0 • Built with Electron, React, Konva, SQLite &amp; FFmpeg
+            QuoteForge v{appVersion} • Built with Electron, React, Konva, SQLite &amp; FFmpeg
           </div>
         </div>
       </div>
@@ -445,7 +446,14 @@ export const SettingsView: React.FC = () => {
           <div>
             <h2 className="text-sm font-semibold text-gold-400">Software Auto-Updates (Background)</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Automatically downloads new releases in the background and installs when you restart.
+              Installed: <strong className="text-zinc-200">v{appVersion}</strong>
+              {updateStatus.version ? (
+                <>
+                  {' '}• GitHub Release: <strong className="text-emerald-400">v{updateStatus.version}</strong>
+                </>
+              ) : (
+                <> • Repo: <span className="text-zinc-300">sheriii09/quoteforge</span></>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">

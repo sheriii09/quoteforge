@@ -339,8 +339,12 @@ function setupAutoUpdater(): void {
   autoUpdater.on('update-available', (info) => {
     sendStatus({ status: 'available', version: info.version, message: `Downloading v${info.version} in background...` });
   });
-  autoUpdater.on('update-not-available', () => {
-    sendStatus({ status: 'up-to-date', message: 'You are on the latest version.' });
+  autoUpdater.on('update-not-available', (info) => {
+    sendStatus({
+      status: 'up-to-date',
+      version: info?.version || app.getVersion(),
+      message: `Up to date on GitHub release v${info?.version || app.getVersion()}.`,
+    });
   });
   autoUpdater.on('download-progress', (prog) => {
     sendStatus({
@@ -994,6 +998,11 @@ function registerIpcHandlers(): void {
     autoUpdater.quitAndInstall(false, true);
     return true;
   });
+
+  ipcMain.handle('updater:getStatus', () => ({
+    currentVersion: app.getVersion(),
+    ...lastUpdaterStatus,
+  }));
 }
 
 function csvEsc(val: string): string {

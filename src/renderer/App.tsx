@@ -55,6 +55,7 @@ const Shell: React.FC = () => {
     refreshAll,
     setEditorState,
     loading,
+    appVersion,
   } = useApp();
 
   // Global Ctrl+N shortcut & background auto-updater notification
@@ -108,7 +109,7 @@ const Shell: React.FC = () => {
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight text-zinc-100">QuoteForge</div>
-            <div className="text-[10px] text-gold-400">Studio v1.0</div>
+            <div className="text-[10px] text-gold-400">Release v{appVersion}</div>
           </div>
         </div>
 

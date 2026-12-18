@@ -91,6 +91,7 @@ const api = {
   updater: {
     check: () => ipcRenderer.invoke('updater:check'),
     installNow: () => ipcRenderer.invoke('updater:installNow'),
+    getStatus: () => ipcRenderer.invoke('updater:getStatus'),
     onStatus: (cb: (data: { status: string; message?: string; version?: string; percent?: number }) => void) => {
       const listener = (_: any, data: any) => cb(data);
       ipcRenderer.on('updater:status', listener);
