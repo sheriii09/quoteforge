@@ -89,8 +89,8 @@ export async function renderReelVideo(opts: ReelRenderOptions): Promise<string> 
     hasTts = await generateTtsWav(opts.ttsText, ttsPath);
   }
 
-  const fps = 30;
-  const totalFrames = Math.max(30, Math.round(opts.duration * fps));
+  const fps = 24;
+  const totalFrames = Math.max(24, Math.round(opts.duration * fps));
   const w = opts.width;
   const h = opts.height;
 
@@ -131,10 +131,10 @@ export async function renderReelVideo(opts: ReelRenderOptions): Promise<string> 
 
   let finalVideoLabel = 'comp';
 
-  // Subtle particle simulation using noise + vignette tint when enabled
+  // Subtle particle simulation (kept lightweight so H.264 file size stays small)
   if (opts.particles !== 'none') {
-    const intensity = Math.round((opts.particleIntensity || 0.4) * 18);
-    filterParts.push(`[${finalVideoLabel}]noise=alls=${Math.max(2, intensity)}:allf=t[vout]`);
+    const intensity = Math.min(4, Math.max(1, Math.round((opts.particleIntensity || 0.35) * 6)));
+    filterParts.push(`[${finalVideoLabel}]noise=alls=${intensity}:allf=u[vout]`);
     finalVideoLabel = 'vout';
   }
 
@@ -196,14 +196,16 @@ export async function renderReelVideo(opts: ReelRenderOptions): Promise<string> 
   const fullFilter = [...filterParts, ...audioFilters].join(';');
   args.push('-filter_complex', fullFilter, '-map', `[${finalVideoLabel}]`);
   if (audioMap) {
-    args.push('-map', audioMap, '-c:a', 'aac', '-b:a', '192k');
+    args.push('-map', audioMap, '-c:a', 'aac', '-b:a', '128k');
   }
 
   args.push(
     '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p',
-    '-preset', 'veryfast',
-    '-crf', '20',
+    '-preset', 'faster',
+    '-crf', '26',
+    '-maxrate', '1800k',
+    '-bufsize', '3600k',
     '-r', String(fps),
     '-t', String(opts.duration),
     '-movflags', '+faststart',

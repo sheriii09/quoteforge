@@ -27,7 +27,7 @@ export const ReelsView: React.FC = () => {
   const [motion, setMotion] = useState<'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'parallax'>('zoom-in');
   const [textAnimation, setTextAnimation] = useState<'fade-in' | 'slide-up' | 'blur-in' | 'typewriter' | 'word-reveal' | 'glow-pulse'>('fade-in');
   const [animSpeed, setAnimSpeed] = useState(1);
-  const [particles, setParticles] = useState<'none' | 'dust' | 'snow' | 'fireflies' | 'rain' | 'sparkles'>('dust');
+  const [particles, setParticles] = useState<'none' | 'dust' | 'snow' | 'fireflies' | 'rain' | 'sparkles'>('none');
   const [particleIntensity, setParticleIntensity] = useState(0.35);
 
   const [audioPath, setAudioPath] = useState<string | null>(null);

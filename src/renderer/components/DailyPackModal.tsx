@@ -258,7 +258,7 @@ export const DailyPackModal: React.FC = () => {
             motion: 'zoom-in',
             textAnimation: 'fade-in',
             animSpeed: 1,
-            particles: 'dust',
+            particles: 'none',
             particleIntensity: 0.35,
             outputFolder: datedFolder,
             filename: `${filename}-reel.mp4`,
