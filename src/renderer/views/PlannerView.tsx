@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Bell,
   Calendar as CalendarIcon,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Flame,
   Plus,
+  Send,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -30,6 +34,7 @@ export const PlannerView: React.FC = () => {
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
   const [cursorDate, setCursorDate] = useState(new Date());
   const [editingItem, setEditingItem] = useState<Partial<PlannerItem> | null>(null);
+  const [analyticsFilter, setAnalyticsFilter] = useState<'all' | 'upcoming' | 'posted' | 'facebook'>('all');
 
   const year = cursorDate.getFullYear();
   const month = cursorDate.getMonth();
@@ -54,11 +59,76 @@ export const PlannerView: React.FC = () => {
   }, [viewMode, cursorDate, year, month]);
 
   const counts = useMemo(() => {
-    const posted = planner.filter((p) => p.status === 'posted').length;
+    const nowMs = Date.now();
+    let posted = 0;
+    let upcoming = 0;
+    let fbCount = 0;
+    let nextPost: PlannerItem | null = null;
+    let nextPostMs = Infinity;
+
+    const byPlatform: Record<string, number> = {};
+    const enriched = planner.map((p) => {
+      const dtMs = new Date(`${p.date}T${p.time || '12:00'}:00`).getTime();
+      const isValidTime = !Number.isNaN(dtMs);
+      const isTimeElapsed = isValidTime && dtMs <= nowMs;
+      const effectivePosted = p.status === 'posted' || (p.status === 'ready' && isTimeElapsed);
+      const isUpcoming = p.status !== 'skipped' && !effectivePosted && (!isValidTime || dtMs > nowMs);
+
+      if (effectivePosted) posted++;
+      if (isUpcoming) {
+        upcoming++;
+        if (isValidTime && dtMs < nextPostMs) {
+          nextPostMs = dtMs;
+          nextPost = p;
+        }
+      }
+      if (p.platform === 'Facebook') fbCount++;
+      byPlatform[p.platform] = (byPlatform[p.platform] || 0) + 1;
+
+      return { ...p, dtMs, isValidTime, effectivePosted, isUpcoming };
+    });
+
     const ready = planner.filter((p) => p.status === 'ready').length;
     const planned = planner.filter((p) => p.status === 'planned').length;
-    return { posted, ready, planned };
+
+    return {
+      total: planner.length,
+      posted,
+      upcoming,
+      fbCount,
+      ready,
+      planned,
+      nextPost: nextPost as PlannerItem | null,
+      byPlatform,
+      enriched,
+    };
   }, [planner]);
+
+  const filteredAnalytics = useMemo(() => {
+    return counts.enriched.filter((item) => {
+      if (analyticsFilter === 'upcoming') return item.isUpcoming;
+      if (analyticsFilter === 'posted') return item.effectivePosted;
+      if (analyticsFilter === 'facebook') return item.platform === 'Facebook';
+      return true;
+    });
+  }, [counts.enriched, analyticsFilter]);
+
+  const formatRelativeTime = (dtMs: number, isValid: boolean) => {
+    if (!isValid) return '';
+    const diffMin = Math.round((dtMs - Date.now()) / 60_000);
+    if (diffMin >= 0) {
+      if (diffMin < 60) return `in ${diffMin}m`;
+      const hrs = Math.floor(diffMin / 60);
+      if (hrs < 24) return `in ${hrs}h ${diffMin % 60}m`;
+      const days = Math.floor(hrs / 24);
+      return `in ${days}d ${hrs % 24}h`;
+    }
+    const agoMin = Math.abs(diffMin);
+    if (agoMin < 60) return `${agoMin}m ago`;
+    const hrs = Math.floor(agoMin / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    return `${Math.floor(hrs / 24)}d ago`;
+  };
 
   const handleAutoFillWeek = async () => {
     const unused = quotes.filter((q) => q.status === 'unused');
@@ -141,6 +211,53 @@ export const PlannerView: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" /> Export CSV
           </button>
+        </div>
+      </div>
+
+      {/* Publishing Analytics Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="p-4 rounded-2xl bg-surface-900 border border-zinc-800">
+          <div className="text-[11px] text-zinc-400 flex items-center justify-between">
+            <span>Total Scheduled</span>
+            <BarChart3 className="w-3.5 h-3.5 text-gold-400" />
+          </div>
+          <div className="text-2xl font-bold text-zinc-100 mt-1">{counts.total}</div>
+        </div>
+        <div className="p-4 rounded-2xl bg-surface-900 border border-zinc-800">
+          <div className="text-[11px] text-zinc-400 flex items-center justify-between">
+            <span>Upcoming Queue</span>
+            <Clock className="w-3.5 h-3.5 text-sky-400" />
+          </div>
+          <div className="text-2xl font-bold text-sky-300 mt-1">{counts.upcoming}</div>
+        </div>
+        <div className="p-4 rounded-2xl bg-surface-900 border border-zinc-800">
+          <div className="text-[11px] text-zinc-400 flex items-center justify-between">
+            <span>Posted / Published</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          </div>
+          <div className="text-2xl font-bold text-emerald-300 mt-1">{counts.posted}</div>
+        </div>
+        <div className="p-4 rounded-2xl bg-surface-900 border border-zinc-800">
+          <div className="text-[11px] text-zinc-400 flex items-center justify-between">
+            <span>Facebook Scheduled</span>
+            <Send className="w-3.5 h-3.5 text-blue-400" />
+          </div>
+          <div className="text-2xl font-bold text-blue-300 mt-1">{counts.fbCount}</div>
+        </div>
+        <div className="p-4 rounded-2xl bg-surface-900 border border-zinc-800">
+          <div className="text-[11px] text-zinc-400">Next Post</div>
+          {counts.nextPost ? (
+            <div className="mt-1">
+              <div className="text-sm font-bold text-gold-300">
+                {counts.nextPost.date} • {counts.nextPost.time}
+              </div>
+              <div className="text-[10px] text-zinc-400 truncate">
+                {counts.nextPost.platform} ({formatRelativeTime(new Date(`${counts.nextPost.date}T${counts.nextPost.time}:00`).getTime(), true)})
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs text-zinc-500 mt-2">No upcoming posts</div>
+          )}
         </div>
       </div>
 
@@ -259,6 +376,145 @@ export const PlannerView: React.FC = () => {
             })}
           </div>
         </div>
+      </div>
+
+      {/* Full Schedule & Publishing Analytics Timeline */}
+      <div className="p-5 rounded-2xl bg-surface-900 border border-zinc-800 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-zinc-100 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-gold-400" /> Full Schedule &amp; Publishing Analytics
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Complete timeline of what is scheduled, what has already been published, and exact publish dates &amp; times.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {Object.entries(counts.byPlatform).map(([plat, cnt]) => (
+              <span key={plat} className="px-2.5 py-1 rounded-lg bg-surface-950 border border-zinc-800 text-[11px] text-zinc-300">
+                {plat}: <strong className="text-gold-300">{cnt}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'all', label: `All (${counts.total})` },
+              { id: 'upcoming', label: `Upcoming (${counts.upcoming})` },
+              { id: 'posted', label: `Posted (${counts.posted})` },
+              { id: 'facebook', label: `Facebook (${counts.fbCount})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setAnalyticsFilter(tab.id as any)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
+                  analyticsFilter === tab.id
+                    ? 'bg-gold-500 text-black border-gold-500'
+                    : 'bg-surface-950 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={async () => {
+              const toMark = counts.enriched.filter((x) => x.effectivePosted && x.status !== 'posted');
+              if (toMark.length === 0) {
+                toast('All elapsed posts are already marked Posted', 'info');
+                return;
+              }
+              for (const item of toMark) {
+                await api.planner.upsert({ ...item, status: 'posted' });
+              }
+              await refreshAll();
+              toast(`Marked ${toMark.length} elapsed post(s) as Posted`, 'success');
+            }}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs hover:bg-emerald-600/30"
+          >
+            Mark Elapsed as Posted
+          </button>
+        </div>
+
+        {filteredAnalytics.length === 0 ? (
+          <div className="p-8 rounded-xl bg-surface-950 border border-dashed border-zinc-800 text-center text-xs text-zinc-500">
+            No scheduled posts in this filter yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-96 overflow-y-auto rounded-xl border border-zinc-800">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-surface-950 text-zinc-400 sticky top-0">
+                <tr>
+                  <th className="py-2.5 px-3 font-medium">Publish Date &amp; Time</th>
+                  <th className="py-2.5 px-3 font-medium">When</th>
+                  <th className="py-2.5 px-3 font-medium">Platform</th>
+                  <th className="py-2.5 px-3 font-medium">Status</th>
+                  <th className="py-2.5 px-3 font-medium">Quote / Notes</th>
+                  <th className="py-2.5 px-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/80 bg-surface-900">
+                {filteredAnalytics.map((item) => {
+                  const linkedQuote = item.quoteId ? quotes.find((q) => q.id === item.quoteId) : null;
+                  return (
+                    <tr key={item.id} className="hover:bg-surface-850/60">
+                      <td className="py-2.5 px-3 font-medium text-zinc-200 whitespace-nowrap">
+                        {item.date} • {item.time}
+                      </td>
+                      <td className="py-2.5 px-3 text-zinc-400 whitespace-nowrap">
+                        {formatRelativeTime(item.dtMs, item.isValidTime)}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-md bg-surface-950 border border-zinc-800 text-zinc-300">
+                          {item.platform}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {item.effectivePosted ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">
+                            Posted
+                          </span>
+                        ) : item.status === 'skipped' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-zinc-700/40 text-zinc-400 text-[10px]">
+                            Skipped
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-semibold">
+                            Scheduled ({item.status})
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-zinc-300 max-w-xs truncate">
+                        {linkedQuote ? linkedQuote.text : item.notes || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                        {!item.effectivePosted && (
+                          <button
+                            onClick={async () => {
+                              await api.planner.upsert({ ...item, status: 'posted' });
+                              await refreshAll();
+                            }}
+                            className="px-2 py-1 rounded bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 text-[10px]"
+                          >
+                            Mark Posted
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setEditingItem(item)}
+                          className="px-2 py-1 rounded bg-surface-800 text-zinc-300 hover:bg-surface-700 text-[10px]"
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Edit Schedule Modal */}
