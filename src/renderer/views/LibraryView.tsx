@@ -73,6 +73,10 @@ export const LibraryView: React.FC = () => {
   const [claudeCount, setClaudeCount] = useState(30);
   const [claudeFormat, setClaudeFormat] = useState<'txt' | 'json'>('txt');
 
+  // Bulk delete menu & category modal
+  const [showBulkDeleteMenu, setShowBulkDeleteMenu] = useState(false);
+  const [deleteCatTarget, setDeleteCatTarget] = useState<string | null>(null);
+
   const claudePromptText = useMemo(() => {
     if (claudeFormat === 'txt') {
       return `Generate ${claudeCount} unique, original, deeply aesthetic quotes about "${claudeNiche}" in ${claudeLang}.
@@ -290,6 +294,32 @@ IMPORTANT OUTPUT FORMAT (for QuoteForge .json import):
     });
   };
 
+  const handleDeleteUsed = () => {
+    setShowBulkDeleteMenu(false);
+    const usedIds = quotes.filter((q) => q.status === 'used').map((q) => q.id);
+    if (usedIds.length === 0) {
+      toast('No used quotes to delete', 'info');
+      return;
+    }
+    confirm('Delete Used Quotes', `Delete all ${usedIds.length} used quote(s)? This cannot be undone.`, async () => {
+      await api.quotes.delete(usedIds);
+      setSelectedIds(new Set());
+      await refreshAll();
+      toast(`Deleted ${usedIds.length} used quote(s)`, 'info');
+    });
+  };
+
+  const handleDeleteAll = () => {
+    setShowBulkDeleteMenu(false);
+    if (quotes.length === 0) return;
+    confirm('Delete ALL Quotes', `Permanently delete ALL ${quotes.length} quotes in your library? This cannot be undone.`, async () => {
+      await api.quotes.delete(quotes.map((q) => q.id));
+      setSelectedIds(new Set());
+      await refreshAll();
+      toast('All quotes deleted', 'info');
+    });
+  };
+
   const handleSendToBatch = () => {
     setBatchSelectedQuoteIds(Array.from(selectedIds));
     setActiveTab('batch');
@@ -353,6 +383,40 @@ IMPORTANT OUTPUT FORMAT (for QuoteForge .json import):
           >
             <Download className="w-4 h-4" /> JSON
           </button>
+          <div className="relative">
+            <button
+              onClick={() => setShowBulkDeleteMenu((v) => !v)}
+              className="px-3.5 py-2 rounded-xl bg-red-600/15 border border-red-500/40 hover:bg-red-600/25 text-red-300 text-xs font-medium flex items-center gap-1.5"
+            >
+              <Trash2 className="w-4 h-4" /> Delete Options ▾
+            </button>
+            {showBulkDeleteMenu && (
+              <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-surface-900 border border-zinc-800 shadow-2xl py-1.5 z-30">
+                <button
+                  onClick={handleDeleteUsed}
+                  className="w-full text-left px-3.5 py-2 text-xs text-zinc-200 hover:bg-surface-800"
+                >
+                  Delete Used Quotes ({quotes.filter((q) => q.status === 'used').length})
+                </button>
+                <button
+                  onClick={() => {
+                    setShowBulkDeleteMenu(false);
+                    setDeleteCatTarget(allTags.find((t) => t !== 'All') || 'Life');
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-xs text-zinc-200 hover:bg-surface-800"
+                >
+                  Delete by Category / Tag...
+                </button>
+                <div className="my-1 border-t border-zinc-800" />
+                <button
+                  onClick={handleDeleteAll}
+                  className="w-full text-left px-3.5 py-2 text-xs text-red-400 hover:bg-red-600/20 font-medium"
+                >
+                  Delete All Quotes ({quotes.length})
+                </button>
+              </div>
+            )}
+          </div>
           <button
             onClick={() =>
               setEditingQuote({
@@ -915,6 +979,66 @@ IMPORTANT OUTPUT FORMAT (for QuoteForge .json import):
                 className="px-5 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-black font-semibold text-xs flex items-center gap-1.5"
               >
                 <Copy className="w-3.5 h-3.5" /> Copy Prompt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete by Category / Tag Modal */}
+      {deleteCatTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-surface-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-100">Delete Quotes by Category / Tag</h3>
+            <div>
+              <label className="text-xs text-zinc-400 block mb-1">Select Category / Tag</label>
+              <select
+                value={deleteCatTarget}
+                onChange={(e) => setDeleteCatTarget(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+              >
+                {allTags
+                  .filter((t) => t !== 'All')
+                  .map((t) => {
+                    const cnt = quotes.filter((q) => q.category === t || q.tags.includes(t)).length;
+                    return (
+                      <option key={t} value={t}>
+                        {t} ({cnt} quotes)
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
+            <div className="text-xs text-zinc-400">
+              Matching quotes:{' '}
+              <strong className="text-red-400">
+                {quotes.filter((q) => q.category === deleteCatTarget || q.tags.includes(deleteCatTarget)).length}
+              </strong>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setDeleteCatTarget(null)}
+                className="px-4 py-2 rounded-xl bg-surface-800 text-xs text-zinc-300"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  const cat = deleteCatTarget;
+                  const ids = quotes.filter((q) => q.category === cat || q.tags.includes(cat)).map((q) => q.id);
+                  setDeleteCatTarget(null);
+                  if (ids.length === 0) {
+                    toast(`No quotes found in "${cat}"`, 'info');
+                    return;
+                  }
+                  await api.quotes.delete(ids);
+                  setSelectedIds(new Set());
+                  await refreshAll();
+                  toast(`Deleted ${ids.length} quote(s) in "${cat}"`, 'info');
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs"
+              >
+                Delete Matching Quotes
               </button>
             </div>
           </div>
