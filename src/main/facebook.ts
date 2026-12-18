@@ -118,19 +118,54 @@ export async function scheduleBatchToFacebook(params: {
 
   // Ensure we are using a Page Access Token (auto-exchange if a User Token was saved)
   let effectiveToken = token;
+  let resolvedAsPage = false;
+
   try {
-    const acctRes = await fetch(`${GRAPH_BASE}/me/accounts?fields=id,access_token&access_token=${encodeURIComponent(token)}`);
-    if (acctRes.ok) {
-      const acctData = (await acctRes.json()) as any;
-      const match = Array.isArray(acctData?.data)
-        ? acctData.data.find((p: any) => String(p.id) === pageId)
-        : null;
-      if (match?.access_token) {
-        effectiveToken = String(match.access_token);
+    const pageDirectRes = await fetch(
+      `${GRAPH_BASE}/${encodeURIComponent(pageId)}?fields=id,name,access_token&access_token=${encodeURIComponent(token)}`
+    );
+    if (pageDirectRes.ok) {
+      const pageDirect = (await pageDirectRes.json()) as any;
+      if (pageDirect?.access_token) {
+        effectiveToken = String(pageDirect.access_token);
+        resolvedAsPage = true;
       }
     }
-  } catch {
-    // Token may already be a Page Access Token
+  } catch {}
+
+  if (!resolvedAsPage) {
+    try {
+      const acctRes = await fetch(
+        `${GRAPH_BASE}/me/accounts?fields=id,access_token&access_token=${encodeURIComponent(token)}`
+      );
+      if (acctRes.ok) {
+        const acctData = (await acctRes.json()) as any;
+        const match = Array.isArray(acctData?.data)
+          ? acctData.data.find((p: any) => String(p.id) === pageId)
+          : null;
+        if (match?.access_token) {
+          effectiveToken = String(match.access_token);
+          resolvedAsPage = true;
+        }
+      }
+    } catch {}
+  }
+
+  // Verify effectiveToken belongs to the Page (not a personal User profile)
+  try {
+    const meRes = await fetch(
+      `${GRAPH_BASE}/me?fields=id,name,category&access_token=${encodeURIComponent(effectiveToken)}`
+    );
+    if (meRes.ok) {
+      const meData = (await meRes.json()) as any;
+      if (!meData?.category && !resolvedAsPage) {
+        throw new Error(
+          `ID "${pageId}" is using a User Token instead of a Page Access Token. In Settings: paste your token, click "Load My Pages", pick your Facebook Page, and click "Save Settings".`
+        );
+      }
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('Load My Pages')) throw err;
   }
 
   const results: Array<{
