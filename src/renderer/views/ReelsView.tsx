@@ -12,12 +12,14 @@ export const ReelsView: React.FC = () => {
     editorConfig,
     editorQuoteId,
     quotes,
+    gallery,
     activeBrand,
     settings,
     refreshAll,
     toast,
   } = useApp();
 
+  const [sourceMode, setSourceMode] = useState<'editor' | 'quotes-batch' | 'gallery-all'>('editor');
   const [sizePreset, setSizePreset] = useState<'1080x1920' | '1080x1080' | '1920x1080'>('1080x1920');
   const [duration, setDuration] = useState(10);
   const [motion, setMotion] = useState<'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'parallax'>('zoom-in');
@@ -78,72 +80,167 @@ export const ReelsView: React.FC = () => {
     return unsub;
   }, []);
 
+  const galleryCards = gallery.filter((g) => g.type === 'card');
+
   const handleRenderReel = async () => {
     setRendering(true);
     setProgress(2);
     setProgressMsg('Starting FFmpeg...');
     try {
-      const targets =
-        batchCount > 1
-          ? quotes.slice(0, batchCount)
-          : [{ id: editorQuoteId, text: editorText, author: editorAuthor, highlights: editorHighlights }];
-
       let lastOut = '';
-      for (let i = 0; i < targets.length; i++) {
-        const q = targets[i];
-        const cfg = JSON.parse(JSON.stringify(editorConfig));
-        cfg.canvasWidth = w;
-        cfg.canvasHeight = h;
-        cfg.textBlock.width = Math.round(w * 0.8);
-        cfg.textBlock.x = Math.round(w * 0.1);
-        cfg.textBlock.y = Math.round(h * 0.3);
-        cfg.textBlock.height = Math.round(h * 0.4);
+      let renderedCount = 0;
 
-        const bgPng = await renderCardToDataUrl({
-          quoteText: q.text,
-          highlights: q.highlights || [],
-          config: cfg,
-          brand: activeBrand,
-          layerMode: 'bg-only',
-        });
-        const fgPng = await renderCardToDataUrl({
-          quoteText: q.text,
-          authorText: q.author,
-          highlights: q.highlights || [],
-          config: cfg,
-          brand: activeBrand,
-          layerMode: 'fg-only',
-        });
+      if (sourceMode === 'gallery-all') {
+        if (galleryCards.length === 0) {
+          toast('No exported cards in Gallery to animate', 'warning');
+          setRendering(false);
+          return;
+        }
+        for (let i = 0; i < galleryCards.length; i++) {
+          const card = galleryCards[i];
+          setProgressMsg(`Animating Gallery card ${i + 1} of ${galleryCards.length}...`);
+          let bgPng = '';
+          let fgPng = '';
+          let quoteText = '';
 
-        const res = await api.reel.render({
-          bgPngBase64: bgPng,
-          fgPngBase64: fgPng,
-          width: w,
-          height: h,
-          duration,
-          motion,
-          textAnimation,
-          animSpeed,
-          particles,
-          particleIntensity,
-          audioPath,
-          audioStart,
-          audioVolume,
-          audioFadeIn,
-          audioFadeOut,
-          audioLoop,
-          ttsText: enableTts ? q.text : '',
-          outputFolder: settings?.defaultExportFolder || undefined,
-          filename: `reel-${Date.now()}-${i + 1}.mp4`,
-          quoteId: q.id || null,
-          projectState: JSON.stringify({ quoteId: q.id, text: q.text, author: q.author, highlights: q.highlights, config: cfg }),
-        });
-        lastOut = res.outPath;
+          if (card.projectState) {
+            try {
+              const parsed = JSON.parse(card.projectState);
+              const cfg = JSON.parse(JSON.stringify(parsed.config || editorConfig));
+              cfg.canvasWidth = w;
+              cfg.canvasHeight = h;
+              cfg.textBlock.width = Math.round(w * 0.8);
+              cfg.textBlock.x = Math.round(w * 0.1);
+              cfg.textBlock.y = Math.round(h * 0.3);
+              cfg.textBlock.height = Math.round(h * 0.4);
+              quoteText = parsed.text || '';
+              bgPng = await renderCardToDataUrl({
+                quoteText,
+                highlights: parsed.highlights || [],
+                config: cfg,
+                brand: activeBrand,
+                layerMode: 'bg-only',
+              });
+              fgPng = await renderCardToDataUrl({
+                quoteText,
+                authorText: parsed.author || '',
+                highlights: parsed.highlights || [],
+                config: cfg,
+                brand: activeBrand,
+                layerMode: 'fg-only',
+              });
+            } catch {}
+          }
+
+          if (!bgPng) {
+            const cfg = JSON.parse(JSON.stringify(editorConfig));
+            cfg.canvasWidth = w;
+            cfg.canvasHeight = h;
+            cfg.background.filePath = card.filePath;
+            cfg.overlays = { ...cfg.overlays, darken: 0, vignette: 0, gradientTop: 0, gradientBottom: 0, lightOverlayOpacity: 0, grain: 0 };
+            bgPng = await renderCardToDataUrl({
+              quoteText: '',
+              highlights: [],
+              config: cfg,
+              brand: activeBrand,
+              layerMode: 'bg-only',
+            });
+            const emptyCanvas = document.createElement('canvas');
+            emptyCanvas.width = w;
+            emptyCanvas.height = h;
+            fgPng = emptyCanvas.toDataURL('image/png');
+          }
+
+          const res = await api.reel.render({
+            bgPngBase64: bgPng,
+            fgPngBase64: fgPng,
+            width: w,
+            height: h,
+            duration,
+            motion,
+            textAnimation,
+            animSpeed,
+            particles,
+            particleIntensity,
+            audioPath,
+            audioStart,
+            audioVolume,
+            audioFadeIn,
+            audioFadeOut,
+            audioLoop,
+            ttsText: enableTts ? quoteText : '',
+            outputFolder: settings?.defaultExportFolder || undefined,
+            filename: `reel-gallery-${Date.now()}-${i + 1}.mp4`,
+            quoteId: card.quoteId || null,
+            projectState: card.projectState || null,
+          });
+          lastOut = res.outPath;
+          renderedCount++;
+        }
+      } else {
+        const targets =
+          sourceMode === 'quotes-batch' && batchCount > 1
+            ? quotes.slice(0, batchCount)
+            : [{ id: editorQuoteId, text: editorText, author: editorAuthor, highlights: editorHighlights }];
+
+        for (let i = 0; i < targets.length; i++) {
+          const q = targets[i];
+          setProgressMsg(`Rendering reel ${i + 1} of ${targets.length}...`);
+          const cfg = JSON.parse(JSON.stringify(editorConfig));
+          cfg.canvasWidth = w;
+          cfg.canvasHeight = h;
+          cfg.textBlock.width = Math.round(w * 0.8);
+          cfg.textBlock.x = Math.round(w * 0.1);
+          cfg.textBlock.y = Math.round(h * 0.3);
+          cfg.textBlock.height = Math.round(h * 0.4);
+
+          const bgPng = await renderCardToDataUrl({
+            quoteText: q.text,
+            highlights: q.highlights || [],
+            config: cfg,
+            brand: activeBrand,
+            layerMode: 'bg-only',
+          });
+          const fgPng = await renderCardToDataUrl({
+            quoteText: q.text,
+            authorText: q.author,
+            highlights: q.highlights || [],
+            config: cfg,
+            brand: activeBrand,
+            layerMode: 'fg-only',
+          });
+
+          const res = await api.reel.render({
+            bgPngBase64: bgPng,
+            fgPngBase64: fgPng,
+            width: w,
+            height: h,
+            duration,
+            motion,
+            textAnimation,
+            animSpeed,
+            particles,
+            particleIntensity,
+            audioPath,
+            audioStart,
+            audioVolume,
+            audioFadeIn,
+            audioFadeOut,
+            audioLoop,
+            ttsText: enableTts ? q.text : '',
+            outputFolder: settings?.defaultExportFolder || undefined,
+            filename: `reel-${Date.now()}-${i + 1}.mp4`,
+            quoteId: q.id || null,
+            projectState: JSON.stringify({ quoteId: q.id, text: q.text, author: q.author, highlights: q.highlights, config: cfg }),
+          });
+          lastOut = res.outPath;
+          renderedCount++;
+        }
       }
 
       setLastReelPath(lastOut);
       await refreshAll();
-      toast(`Rendered ${targets.length} MP4 reel(s)!`, 'success');
+      toast(`Rendered ${renderedCount} MP4 reel(s)!`, 'success');
     } catch (err: any) {
       toast(`Reel render failed: ${err?.message || err}`, 'error');
     } finally {
@@ -194,7 +291,35 @@ export const ReelsView: React.FC = () => {
 
         {/* Controls */}
         <div className="lg:col-span-7 p-5 rounded-2xl bg-surface-900 border border-zinc-800 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-surface-950 border border-zinc-800">
+            <div className="sm:col-span-2">
+              <label className="text-xs text-zinc-400 block mb-1">Source</label>
+              <select
+                value={sourceMode}
+                onChange={(e) => setSourceMode(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-zinc-800 text-xs text-zinc-100"
+              >
+                <option value="editor">Current Editor Card (1 Reel)</option>
+                <option value="gallery-all">Animate All Gallery Cards ({galleryCards.length} Cards)</option>
+                <option value="quotes-batch">Batch from Quote Library</option>
+              </select>
+            </div>
+            {sourceMode === 'quotes-batch' && (
+              <div>
+                <label className="text-xs text-zinc-400 block mb-1">Batch Count</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  value={batchCount}
+                  onChange={(e) => setBatchCount(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-zinc-800 text-xs text-zinc-100"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-zinc-400 block mb-1">Resolution</label>
               <select
@@ -216,17 +341,6 @@ export const ReelsView: React.FC = () => {
                 value={duration}
                 onChange={(e) => setDuration(Number(e.target.value))}
                 className="w-full accent-gold-500 mt-2"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-zinc-400 block mb-1">Batch Reels Count</label>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={batchCount}
-                onChange={(e) => setBatchCount(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
               />
             </div>
           </div>
@@ -398,7 +512,13 @@ export const ReelsView: React.FC = () => {
             className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 to-gold-500 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Play className="w-4 h-4" />
-            {rendering ? 'Rendering MP4...' : `Render MP4 Reel${batchCount > 1 ? `s (${batchCount})` : ''}`}
+            {rendering
+              ? 'Rendering MP4...'
+              : sourceMode === 'gallery-all'
+              ? `Animate All Gallery Cards (${galleryCards.length} Reels)`
+              : sourceMode === 'quotes-batch'
+              ? `Render ${batchCount} Batch MP4 Reels`
+              : 'Render MP4 Reel'}
           </button>
         </div>
       </div>

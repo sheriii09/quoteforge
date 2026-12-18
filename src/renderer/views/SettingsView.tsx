@@ -18,7 +18,7 @@ import {
 import { BUILTIN_FONTS, CANVAS_PRESETS, QUOTE_LANGUAGES } from '../../shared/constants';
 import { AppSettings, BrandProfile, QuoteLanguage } from '../../shared/types';
 import { useApp } from '../context/AppContext';
-import { api } from '../lib/api';
+import { api, assetUrl } from '../lib/api';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -41,6 +41,7 @@ export const SettingsView: React.FC = () => {
   const [newFbToken, setNewFbToken] = useState('');
   const [testingAi, setTestingAi] = useState(false);
   const [testingFb, setTestingFb] = useState(false);
+  const [fbPages, setFbPages] = useState<Array<{ id: string; name: string; accessToken: string }>>([]);
   const [editingBrand, setEditingBrand] = useState<Partial<BrandProfile> | null>(null);
 
   useEffect(() => {
@@ -534,19 +535,65 @@ export const SettingsView: React.FC = () => {
               Connect a Facebook Page to schedule batch quote cards directly to Facebook (publishes even when PC is off).
             </p>
           </div>
-          <button
-            disabled={testingFb}
-            onClick={async () => {
-              setTestingFb(true);
-              const res = await api.facebook.testConnection(form.fbPageId, newFbToken.trim() || undefined);
-              setTestingFb(false);
-              toast(res.message, res.ok ? 'success' : 'error');
-            }}
-            className="px-4 py-2 rounded-xl bg-sky-600/20 border border-sky-500/40 hover:bg-sky-600/30 text-sky-200 text-xs font-medium disabled:opacity-50"
-          >
-            {testingFb ? 'Testing...' : 'Test Facebook Page'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={testingFb}
+              onClick={async () => {
+                setTestingFb(true);
+                const res = await api.facebook.fetchPages(newFbToken.trim() || undefined);
+                setTestingFb(false);
+                if (res.ok && res.pages.length > 0) {
+                  setFbPages(res.pages);
+                  // Auto-select first page if Page ID is empty
+                  if (!form.fbPageId) {
+                    setForm((f) => ({ ...f, fbPageId: res.pages[0].id }));
+                    setNewFbToken(res.pages[0].accessToken);
+                  }
+                }
+                toast(res.message, res.ok ? 'success' : 'error');
+              }}
+              className="px-4 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-zinc-200 text-xs font-medium disabled:opacity-50"
+            >
+              Load My Pages
+            </button>
+            <button
+              disabled={testingFb}
+              onClick={async () => {
+                setTestingFb(true);
+                const res = await api.facebook.testConnection(form.fbPageId, newFbToken.trim() || undefined);
+                setTestingFb(false);
+                toast(res.message, res.ok ? 'success' : 'error');
+              }}
+              className="px-4 py-2 rounded-xl bg-sky-600/20 border border-sky-500/40 hover:bg-sky-600/30 text-sky-200 text-xs font-medium disabled:opacity-50"
+            >
+              {testingFb ? 'Testing...' : 'Test Facebook Page'}
+            </button>
+          </div>
         </div>
+
+        {fbPages.length > 0 && (
+          <div>
+            <label className="text-xs text-sky-300 block mb-1">Select Facebook Page from Your Account</label>
+            <select
+              value={form.fbPageId || ''}
+              onChange={(e) => {
+                const picked = fbPages.find((p) => p.id === e.target.value);
+                if (picked) {
+                  setForm({ ...form, fbPageId: picked.id });
+                  setNewFbToken(picked.accessToken);
+                  toast(`Selected Page "${picked.name}" — click Save Settings!`, 'info');
+                }
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-sky-500/40 text-xs text-zinc-100"
+            >
+              {fbPages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (ID: {p.id})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -632,7 +679,7 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="flex items-center justify-between text-xs text-zinc-300">
+            <div className="flex items-center justify-between text-xs text-zinc-300 gap-2">
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -642,15 +689,37 @@ export const SettingsView: React.FC = () => {
                 />
                 Default Brand
               </label>
-              <button
-                onClick={async () => {
-                  const p = await api.brands.uploadIcon();
-                  if (p) setEditingBrand({ ...editingBrand, iconType: 'custom', customIconPath: p });
-                }}
-                className="px-3 py-1.5 rounded-lg bg-surface-800 text-gold-300"
-              >
-                Upload Custom Logo
-              </button>
+              <div className="flex items-center gap-2">
+                {editingBrand.customIconPath && editingBrand.iconType === 'custom' && (
+                  <img
+                    src={assetUrl(editingBrand.customIconPath)}
+                    alt="Brand logo"
+                    className="w-7 h-7 rounded object-contain bg-surface-950 border border-zinc-700 p-0.5"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const p = await api.brands.uploadIcon();
+                    if (p) {
+                      setEditingBrand({ ...editingBrand, iconType: 'custom', customIconPath: p });
+                      toast('Custom logo uploaded! Click Save Brand to apply.', 'success');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-gold-300"
+                >
+                  {editingBrand.customIconPath ? 'Change Logo' : 'Upload Custom Logo'}
+                </button>
+                {editingBrand.iconType === 'custom' && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingBrand({ ...editingBrand, iconType: 'pen', customIconPath: null })}
+                    className="px-2 py-1.5 rounded-lg bg-surface-800 text-zinc-400 hover:text-zinc-200"
+                  >
+                    Use Pen
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button onClick={() => setEditingBrand(null)} className="px-4 py-2 rounded-xl bg-surface-800 text-xs text-zinc-300">

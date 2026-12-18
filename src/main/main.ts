@@ -54,7 +54,7 @@ import {
   upsertPlannerItem,
   upsertTemplate,
 } from './database';
-import { scheduleBatchToFacebook, testFacebookConnection } from './facebook';
+import { fetchFacebookPages, scheduleBatchToFacebook, testFacebookConnection } from './facebook';
 import { renderReelVideo } from './ffmpeg';
 import { getAppPaths, resolveAssetPath, toRelativeAssetPath } from './paths';
 
@@ -1006,6 +1006,7 @@ function registerIpcHandlers(): void {
   }));
 
   // Facebook Page Auto-Scheduler
+  ipcMain.handle('facebook:fetchPages', (_, token?: string) => fetchFacebookPages(token));
   ipcMain.handle('facebook:testConnection', (_, pageId?: string, token?: string) =>
     testFacebookConnection(pageId, token)
   );

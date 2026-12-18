@@ -879,7 +879,7 @@ export const EditorView: React.FC = () => {
                           : 'center'
                       }
                       padding={48}
-                      text={`${editorConfig.watermark.showDividers ? '— ' : ''}${activeBrand.name} ✒${editorConfig.watermark.showDividers ? ' —' : ''}`}
+                      text={`${editorConfig.watermark.showDividers ? '— ' : ''}${activeBrand.name}${activeBrand.iconType === 'custom' ? '' : ' ✒'}${editorConfig.watermark.showDividers ? ' —' : ''}`}
                       fontSize={editorConfig.watermark.size || activeBrand.size}
                       fontFamily={activeBrand.fontFamily}
                       fontStyle={activeBrand.italic ? 'italic' : 'normal'}

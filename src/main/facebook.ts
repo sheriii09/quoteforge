@@ -6,6 +6,48 @@ import { resolveAssetPath } from './paths';
 
 const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
 
+export async function fetchFacebookPages(
+  overrideToken?: string
+): Promise<{ ok: boolean; pages: Array<{ id: string; name: string; accessToken: string }>; message: string }> {
+  const settings = getSettings(true);
+  const token = (overrideToken ?? settings.fbPageAccessToken).trim();
+  if (!token) {
+    return { ok: false, pages: [], message: 'Paste your Facebook Access Token first.' };
+  }
+  try {
+    const url = `${GRAPH_BASE}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(token)}`;
+    const res = await fetch(url);
+    const data = (await res.json()) as any;
+    if (!res.ok || data?.error) {
+      return {
+        ok: false,
+        pages: [],
+        message: data?.error?.message || `Facebook API error (${res.status})`,
+      };
+    }
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const pages = list.map((p: any) => ({
+      id: String(p.id),
+      name: String(p.name || p.id),
+      accessToken: String(p.access_token || token),
+    }));
+    if (pages.length === 0) {
+      return {
+        ok: false,
+        pages: [],
+        message: 'No Facebook Pages found on this account. Make sure you granted pages_show_list and have a Facebook Page.',
+      };
+    }
+    return {
+      ok: true,
+      pages,
+      message: `Found ${pages.length} Facebook Page(s)! Select your Page below.`,
+    };
+  } catch (err: any) {
+    return { ok: false, pages: [], message: err?.message || 'Failed to fetch pages' };
+  }
+}
+
 export async function testFacebookConnection(
   overridePageId?: string,
   overrideToken?: string
