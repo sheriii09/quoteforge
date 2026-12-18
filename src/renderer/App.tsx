@@ -60,11 +60,25 @@ const Shell: React.FC = () => {
 
   // Global Ctrl+N shortcut & background auto-updater notification
   const [readyUpdateVersion, setReadyUpdateVersion] = React.useState<string | null>(null);
+  const [splashProgress, setSplashProgress] = React.useState(0);
   const [splashDone, setSplashDone] = React.useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSplashDone(true), 1600);
-    return () => clearTimeout(timer);
+    const durationMs = 4500;
+    const start = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+      setSplashProgress(pct);
+      if (elapsed < durationMs) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setTimeout(() => setSplashDone(true), 150);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, []);
 
   useEffect(() => {
@@ -106,8 +120,14 @@ const Shell: React.FC = () => {
             <h1 className="text-3xl font-bold tracking-tight text-zinc-100">QuoteForge</h1>
             <p className="text-xs text-zinc-400 mt-1">Aesthetic Quote Cards &amp; Reels Studio</p>
           </div>
-          <div className="w-40 h-1 bg-surface-800 rounded-full overflow-hidden mx-auto">
-            <div className="h-full bg-gradient-to-r from-gold-500 to-amber-400 animate-pulse w-2/3 rounded-full" />
+          <div className="space-y-2">
+            <div className="w-56 h-1.5 bg-surface-800 rounded-full overflow-hidden mx-auto border border-zinc-800">
+              <div
+                className="h-full bg-gradient-to-r from-gold-500 to-amber-400 rounded-full transition-[width] duration-75"
+                style={{ width: `${splashProgress}%` }}
+              />
+            </div>
+            <div className="text-[11px] text-zinc-400 font-medium">{splashProgress}%</div>
           </div>
           <div className="pt-2">
             <span className="text-xs tracking-widest uppercase text-gold-400/90 font-semibold">
