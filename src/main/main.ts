@@ -1010,7 +1010,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('facebook:testConnection', (_, pageId?: string, token?: string) =>
     testFacebookConnection(pageId, token)
   );
-  ipcMain.handle('facebook:scheduleBatch', (_, params) => scheduleBatchToFacebook(params));
+  ipcMain.handle('facebook:scheduleBatch', (_, params) =>
+    scheduleBatchToFacebook({
+      ...params,
+      onProgress: (data) => {
+        mainWindow?.webContents.send('facebook:progress', data);
+      },
+    })
+  );
 }
 
 function csvEsc(val: string): string {

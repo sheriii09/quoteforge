@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   Copy,
@@ -29,6 +29,12 @@ export const GalleryView: React.FC = () => {
   const [fbTimesStr, setFbTimesStr] = useState(() => settings?.fbPostTimes || '09:00,14:00,20:00');
   const [fbHashtags, setFbHashtags] = useState('#quotes #deepquotes #wisdom #dailyinspiration');
   const [fbScheduling, setFbScheduling] = useState(false);
+  const [fbProgress, setFbProgress] = useState<{ current: number; total: number; percent: number; message: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = api.facebook.onProgress((data) => setFbProgress(data));
+    return unsub;
+  }, []);
 
   const filtered = useMemo(
     () =>
@@ -343,6 +349,23 @@ export const GalleryView: React.FC = () => {
               starting {fbStartDate} ({fbPerDay} post/day).
             </div>
 
+            {fbScheduling && fbProgress && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-zinc-300">
+                  <span>{fbProgress.message}</span>
+                  <span className="text-sky-400 font-semibold">
+                    {fbProgress.current}/{fbProgress.total} ({fbProgress.percent}%)
+                  </span>
+                </div>
+                <div className="h-2 bg-surface-950 rounded-full overflow-hidden border border-zinc-800">
+                  <div
+                    className="h-full bg-sky-500 transition-all duration-300"
+                    style={{ width: `${fbProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => !fbScheduling && setShowFbModal(false)}
@@ -360,6 +383,7 @@ export const GalleryView: React.FC = () => {
                     return;
                   }
                   setFbScheduling(true);
+                  setFbProgress({ current: 0, total: cards.length, percent: 0, message: 'Starting Facebook upload...' });
                   try {
                     const times = fbTimesStr.split(',').map((t) => t.trim()).filter(Boolean);
                     const res = await api.facebook.scheduleBatch({

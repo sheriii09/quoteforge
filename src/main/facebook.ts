@@ -93,6 +93,7 @@ export async function scheduleBatchToFacebook(params: {
   postsPerDay: number;
   times: string[]; // e.g. ["09:00", "14:00", "20:00"]
   defaultHashtags?: string;
+  onProgress?: (data: { current: number; total: number; percent: number; message: string }) => void;
 }): Promise<{
   scheduled: number;
   failed: number;
@@ -125,6 +126,13 @@ export async function scheduleBatchToFacebook(params: {
 
   for (let i = 0; i < params.items.length; i++) {
     const item = params.items[i];
+    const pct = Math.round((i / params.items.length) * 100);
+    params.onProgress?.({
+      current: i + 1,
+      total: params.items.length,
+      percent: pct,
+      message: `Scheduling card ${i + 1} of ${params.items.length}...`,
+    });
     const dayOffset = Math.floor(i / perDay);
     const slotIdx = i % perDay;
     const timeStr = cleanTimes[slotIdx % cleanTimes.length] || '12:00';
@@ -217,6 +225,13 @@ export async function scheduleBatchToFacebook(params: {
       });
     }
   }
+
+  params.onProgress?.({
+    current: params.items.length,
+    total: params.items.length,
+    percent: 100,
+    message: `Done: ${scheduled} scheduled${failed > 0 ? `, ${failed} failed` : ''}`,
+  });
 
   return { scheduled, failed, results };
 }

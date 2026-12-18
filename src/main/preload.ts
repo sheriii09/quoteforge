@@ -104,6 +104,13 @@ const api = {
     fetchPages: (token?: string) => ipcRenderer.invoke('facebook:fetchPages', token),
     testConnection: (pageId?: string, token?: string) => ipcRenderer.invoke('facebook:testConnection', pageId, token),
     scheduleBatch: (params: any) => ipcRenderer.invoke('facebook:scheduleBatch', params),
+    onProgress: (cb: (data: { current: number; total: number; percent: number; message: string }) => void) => {
+      const listener = (_: any, data: any) => cb(data);
+      ipcRenderer.on('facebook:progress', listener);
+      return () => {
+        ipcRenderer.removeListener('facebook:progress', listener);
+      };
+    },
   },
 };
 
