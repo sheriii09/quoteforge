@@ -996,7 +996,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('updater:installNow', () => {
-    autoUpdater.quitAndInstall(false, true);
+    autoUpdater.quitAndInstall(true, true);
     return true;
   });
 
