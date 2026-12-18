@@ -108,7 +108,30 @@ export async function scheduleBatchToFacebook(params: {
   }
 
   const perDay = Math.max(1, Math.min(20, params.postsPerDay || 3));
-  const cleanTimes = params.times.length > 0 ? params.times : ['09:00', '14:00', '20:00'];
+  const cleanTimes = (params.times.length > 0 ? params.times : ['09:00', '14:00', '20:00']).map((t) => {
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{1,2})$/);
+    if (!m) return '12:00';
+    const hh = String(Math.min(23, Math.max(0, Number(m[1])))).padStart(2, '0');
+    const mm = String(Math.min(59, Math.max(0, Number(m[2])))).padStart(2, '0');
+    return `${hh}:${mm}`;
+  });
+
+  // Ensure we are using a Page Access Token (auto-exchange if a User Token was saved)
+  let effectiveToken = token;
+  try {
+    const acctRes = await fetch(`${GRAPH_BASE}/me/accounts?fields=id,access_token&access_token=${encodeURIComponent(token)}`);
+    if (acctRes.ok) {
+      const acctData = (await acctRes.json()) as any;
+      const match = Array.isArray(acctData?.data)
+        ? acctData.data.find((p: any) => String(p.id) === pageId)
+        : null;
+      if (match?.access_token) {
+        effectiveToken = String(match.access_token);
+      }
+    }
+  } catch {
+    // Token may already be a Page Access Token
+  }
 
   const results: Array<{
     galleryItemId: string;
@@ -138,6 +161,15 @@ export async function scheduleBatchToFacebook(params: {
     const timeStr = cleanTimes[slotIdx % cleanTimes.length] || '12:00';
 
     const baseDate = new Date(`${params.startDate}T${timeStr}:00`);
+    if (Number.isNaN(baseDate.getTime())) {
+      failed++;
+      results.push({
+        galleryItemId: item.galleryItemId,
+        ok: false,
+        error: `Invalid date/time: ${params.startDate} ${timeStr}`,
+      });
+      continue;
+    }
     baseDate.setDate(baseDate.getDate() + dayOffset);
 
     let unixTime = Math.floor(baseDate.getTime() / 1000);
@@ -181,7 +213,7 @@ export async function scheduleBatchToFacebook(params: {
       if (caption) form.append('caption', caption);
       form.append('published', 'false');
       form.append('scheduled_publish_time', String(unixTime));
-      form.append('access_token', token);
+      form.append('access_token', effectiveToken);
 
       const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`, {
         method: 'POST',

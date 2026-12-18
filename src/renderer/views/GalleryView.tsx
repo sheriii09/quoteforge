@@ -29,6 +29,7 @@ export const GalleryView: React.FC = () => {
   const [fbTimesStr, setFbTimesStr] = useState(() => settings?.fbPostTimes || '09:00,14:00,20:00');
   const [fbHashtags, setFbHashtags] = useState('#quotes #deepquotes #wisdom #dailyinspiration');
   const [fbScheduling, setFbScheduling] = useState(false);
+  const [fbErrorMsg, setFbErrorMsg] = useState<string | null>(null);
   const [fbProgress, setFbProgress] = useState<{ current: number; total: number; percent: number; message: string } | null>(null);
 
   useEffect(() => {
@@ -366,6 +367,12 @@ export const GalleryView: React.FC = () => {
               </div>
             )}
 
+            {fbErrorMsg && (
+              <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 break-words">
+                <strong>Error:</strong> {fbErrorMsg}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => !fbScheduling && setShowFbModal(false)}
@@ -383,6 +390,7 @@ export const GalleryView: React.FC = () => {
                     return;
                   }
                   setFbScheduling(true);
+                  setFbErrorMsg(null);
                   setFbProgress({ current: 0, total: cards.length, percent: 0, message: 'Starting Facebook upload...' });
                   try {
                     const times = fbTimesStr.split(',').map((t) => t.trim()).filter(Boolean);
@@ -398,13 +406,21 @@ export const GalleryView: React.FC = () => {
                       defaultHashtags: fbHashtags,
                     });
                     await refreshAll();
-                    setShowFbModal(false);
+                    const firstErr = res.results?.find((r: any) => !r.ok)?.error;
+                    if (res.failed > 0 && firstErr) {
+                      setFbErrorMsg(firstErr);
+                    }
+                    if (res.scheduled > 0 || res.failed === 0) {
+                      setShowFbModal(false);
+                    }
                     toast(
-                      `Facebook: ${res.scheduled} scheduled${res.failed > 0 ? `, ${res.failed} failed` : ''}!`,
+                      `Facebook: ${res.scheduled} scheduled${res.failed > 0 ? `, ${res.failed} failed` : ''}${firstErr ? ` (${firstErr})` : ''}`,
                       res.failed > 0 ? 'warning' : 'success'
                     );
                   } catch (err: any) {
-                    toast(err?.message || 'Facebook scheduling failed. Check Settings.', 'error');
+                    const msg = err?.message || 'Facebook scheduling failed. Check Settings.';
+                    setFbErrorMsg(msg);
+                    toast(msg, 'error');
                   } finally {
                     setFbScheduling(false);
                   }

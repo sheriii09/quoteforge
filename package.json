@@ -1,6 +1,6 @@
 {
   "name": "quoteforge",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Personal desktop app for creating aesthetic quote cards and reels",
   "author": "QuoteForge",
   "license": "MIT",
@@ -76,8 +76,8 @@
       "artifactName": "QuoteForge-Setup.exe"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
