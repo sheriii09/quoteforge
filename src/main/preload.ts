@@ -100,6 +100,10 @@ const api = {
       };
     },
   },
+  facebook: {
+    testConnection: (pageId?: string, token?: string) => ipcRenderer.invoke('facebook:testConnection', pageId, token),
+    scheduleBatch: (params: any) => ipcRenderer.invoke('facebook:scheduleBatch', params),
+  },
 };
 
 contextBridge.exposeInMainWorld('quoteforge', api);

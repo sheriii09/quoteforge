@@ -194,6 +194,10 @@ function ensureDefaultSettings(database: Database.Database, exportsDir: string):
     onboardingCompleted: 'false',
     autoUpdateEnabled: 'true',
     updateFeedUrl: '',
+    fbPageId: '',
+    fbPageAccessToken: '',
+    fbPostsPerDay: '3',
+    fbPostTimes: '09:00,14:00,20:00',
   };
 
   const stmt = database.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
@@ -597,6 +601,7 @@ export function getSettings(includeSecret = false): AppSettings {
   for (const r of rows) map[r.key] = r.value;
 
   const decryptedKey = decryptSecret(map.geminiApiKey || '');
+  const decryptedFbToken = decryptSecret(map.fbPageAccessToken || '');
 
   return {
     geminiApiKey: includeSecret ? decryptedKey : '',
@@ -621,6 +626,11 @@ export function getSettings(includeSecret = false): AppSettings {
     onboardingCompleted: map.onboardingCompleted === 'true',
     autoUpdateEnabled: map.autoUpdateEnabled !== 'false',
     updateFeedUrl: map.updateFeedUrl || '',
+    fbPageId: map.fbPageId || '',
+    fbPageAccessToken: includeSecret ? decryptedFbToken : '',
+    hasFbToken: Boolean(decryptedFbToken),
+    fbPostsPerDay: Number(map.fbPostsPerDay || 3),
+    fbPostTimes: map.fbPostTimes || '09:00,14:00,20:00',
   };
 }
 
@@ -629,9 +639,8 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
   for (const [k, v] of Object.entries(partial)) {
-    if (k === 'hasGeminiKey' || v === undefined) continue;
-    if (k === 'geminiApiKey') {
-      // Only overwrite if user provided a non-empty key or explicitly cleared
+    if (k === 'hasGeminiKey' || k === 'hasFbToken' || v === undefined) continue;
+    if (k === 'geminiApiKey' || k === 'fbPageAccessToken') {
       stmt.run(k, v ? encryptSecret(String(v)) : '');
     } else {
       stmt.run(k, String(v));

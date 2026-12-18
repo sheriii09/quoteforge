@@ -253,6 +253,11 @@ export interface AppSettings {
   onboardingCompleted: boolean;
   autoUpdateEnabled: boolean;
   updateFeedUrl: string;
+  fbPageId: string;
+  fbPageAccessToken: string;
+  hasFbToken?: boolean;
+  fbPostsPerDay: number;
+  fbPostTimes: string;
 }
 
 export interface DashboardStats {

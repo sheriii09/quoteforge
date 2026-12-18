@@ -1,0 +1,180 @@
+import fs from 'fs';
+import path from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import { getQuote, getSettings, upsertPlannerItem } from './database';
+import { resolveAssetPath } from './paths';
+
+const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
+
+export async function testFacebookConnection(
+  overridePageId?: string,
+  overrideToken?: string
+): Promise<{ ok: boolean; pageName?: string; message: string }> {
+  const settings = getSettings(true);
+  const pageId = (overridePageId ?? settings.fbPageId).trim();
+  const token = (overrideToken ?? settings.fbPageAccessToken).trim();
+
+  if (!pageId || !token) {
+    return { ok: false, message: 'Facebook Page ID and Page Access Token are required.' };
+  }
+
+  try {
+    const url = `${GRAPH_BASE}/${encodeURIComponent(pageId)}?fields=id,name&access_token=${encodeURIComponent(token)}`;
+    const res = await fetch(url);
+    const data = (await res.json()) as any;
+    if (!res.ok || data?.error) {
+      return {
+        ok: false,
+        message: data?.error?.message || `Facebook API error (${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      pageName: data.name,
+      message: `Connected to Page: ${data.name} (${data.id})`,
+    };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Network error connecting to Facebook' };
+  }
+}
+
+export interface FbScheduleInputItem {
+  galleryItemId: string;
+  filePath: string;
+  quoteId?: string | null;
+  caption?: string;
+}
+
+export async function scheduleBatchToFacebook(params: {
+  items: FbScheduleInputItem[];
+  startDate: string; // YYYY-MM-DD
+  postsPerDay: number;
+  times: string[]; // e.g. ["09:00", "14:00", "20:00"]
+  defaultHashtags?: string;
+}): Promise<{
+  scheduled: number;
+  failed: number;
+  results: Array<{ galleryItemId: string; ok: boolean; scheduledAt?: string; fbPostId?: string; error?: string }>;
+}> {
+  const settings = getSettings(true);
+  const pageId = settings.fbPageId.trim();
+  const token = settings.fbPageAccessToken.trim();
+
+  if (!pageId || !token) {
+    throw new Error('Facebook Page ID or Page Access Token is not configured in Settings.');
+  }
+
+  const perDay = Math.max(1, Math.min(20, params.postsPerDay || 3));
+  const cleanTimes = params.times.length > 0 ? params.times : ['09:00', '14:00', '20:00'];
+
+  const results: Array<{
+    galleryItemId: string;
+    ok: boolean;
+    scheduledAt?: string;
+    fbPostId?: string;
+    error?: string;
+  }> = [];
+
+  let scheduled = 0;
+  let failed = 0;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const minScheduleSec = nowSec + 12 * 60; // Meta requires >= 10 minutes in the future
+  const maxScheduleSec = nowSec + 29 * 86400; // Meta allows up to 30 days in the future
+
+  for (let i = 0; i < params.items.length; i++) {
+    const item = params.items[i];
+    const dayOffset = Math.floor(i / perDay);
+    const slotIdx = i % perDay;
+    const timeStr = cleanTimes[slotIdx % cleanTimes.length] || '12:00';
+
+    const baseDate = new Date(`${params.startDate}T${timeStr}:00`);
+    baseDate.setDate(baseDate.getDate() + dayOffset);
+
+    let unixTime = Math.floor(baseDate.getTime() / 1000);
+    if (unixTime < minScheduleSec) {
+      unixTime = minScheduleSec + i * 60;
+    }
+
+    if (unixTime > maxScheduleSec) {
+      failed++;
+      results.push({
+        galleryItemId: item.galleryItemId,
+        ok: false,
+        error: 'Scheduled time exceeds Facebook 30-day limit.',
+      });
+      continue;
+    }
+
+    try {
+      const absPath = resolveAssetPath(item.filePath);
+      if (!absPath || !fs.existsSync(absPath)) {
+        throw new Error('Exported image file not found on disk.');
+      }
+
+      let caption = item.caption?.trim() || '';
+      if (!caption && item.quoteId) {
+        const q = getQuote(item.quoteId);
+        if (q) {
+          caption = [q.caption || q.text, q.hashtags || params.defaultHashtags || ''].filter(Boolean).join('\n\n');
+        }
+      }
+      if (!caption && params.defaultHashtags) {
+        caption = params.defaultHashtags;
+      }
+
+      const buf = fs.readFileSync(absPath);
+      const ext = path.extname(absPath).toLowerCase();
+      const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+
+      const form = new FormData();
+      form.append('source', new Blob([buf], { type: mime }), path.basename(absPath));
+      if (caption) form.append('caption', caption);
+      form.append('published', 'false');
+      form.append('scheduled_publish_time', String(unixTime));
+      form.append('access_token', token);
+
+      const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`, {
+        method: 'POST',
+        body: form,
+      });
+      const data = (await res.json()) as any;
+      if (!res.ok || data?.error) {
+        throw new Error(data?.error?.message || `Facebook API error (${res.status})`);
+      }
+
+      const schedDate = new Date(unixTime * 1000);
+      const dateStr = schedDate.toISOString().slice(0, 10);
+      const hhmm = `${String(schedDate.getHours()).padStart(2, '0')}:${String(schedDate.getMinutes()).padStart(2, '0')}`;
+
+      upsertPlannerItem({
+        id: uuidv4(),
+        date: dateStr,
+        time: hhmm,
+        platform: 'Facebook',
+        quoteId: item.quoteId || null,
+        galleryItemId: item.galleryItemId,
+        status: 'ready',
+        notes: `FB Scheduled (ID: ${data.id})`,
+        notified: false,
+        createdAt: new Date().toISOString(),
+      });
+
+      scheduled++;
+      results.push({
+        galleryItemId: item.galleryItemId,
+        ok: true,
+        scheduledAt: `${dateStr} ${hhmm}`,
+        fbPostId: data.id,
+      });
+    } catch (err: any) {
+      failed++;
+      results.push({
+        galleryItemId: item.galleryItemId,
+        ok: false,
+        error: err?.message || 'Failed',
+      });
+    }
+  }
+
+  return { scheduled, failed, results };
+}

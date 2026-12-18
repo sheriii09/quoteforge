@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarClock,
   Copy,
   Edit3,
   Film,
@@ -12,7 +13,7 @@ import { useApp } from '../context/AppContext';
 import { api, assetUrl } from '../lib/api';
 
 export const GalleryView: React.FC = () => {
-  const { gallery, refreshAll, openGalleryItemInEditor, toast } = useApp();
+  const { gallery, settings, refreshAll, openGalleryItemInEditor, toast } = useApp();
 
   const [typeFilter, setTypeFilter] = useState<'all' | 'card' | 'reel'>('all');
   const [favOnly, setFavOnly] = useState(false);
@@ -20,6 +21,14 @@ export const GalleryView: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [deleteFromDisk, setDeleteFromDisk] = useState(true);
+
+  // Facebook Batch Scheduler modal
+  const [showFbModal, setShowFbModal] = useState(false);
+  const [fbStartDate, setFbStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fbPerDay, setFbPerDay] = useState(() => settings?.fbPostsPerDay || 3);
+  const [fbTimesStr, setFbTimesStr] = useState(() => settings?.fbPostTimes || '09:00,14:00,20:00');
+  const [fbHashtags, setFbHashtags] = useState('#quotes #deepquotes #wisdom #dailyinspiration');
+  const [fbScheduling, setFbScheduling] = useState(false);
 
   const filtered = useMemo(
     () =>
@@ -79,6 +88,12 @@ export const GalleryView: React.FC = () => {
                 className="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-zinc-400 text-xs"
               >
                 Clear ({selectedIds.size})
+              </button>
+              <button
+                onClick={() => setShowFbModal(true)}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                <CalendarClock className="w-3.5 h-3.5" /> Schedule to Facebook ({selectedIds.size})
               </button>
               <button
                 onClick={() => setPendingDeleteIds(Array.from(selectedIds))}
@@ -261,6 +276,118 @@ export const GalleryView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs"
               >
                 Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Schedule Batch to Facebook Modal */}
+      {showFbModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-surface-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
+              <CalendarClock className="w-5 h-5 text-sky-400" /> Schedule {selectedIds.size} Cards to Facebook Page
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Uploads selected quote cards directly to Facebook&apos;s native scheduler. Posts will publish automatically even when your PC is off.
+            </p>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-zinc-400 block mb-1">Start Date</label>
+                <input
+                  type="date"
+                  value={fbStartDate}
+                  onChange={(e) => setFbStartDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400 block mb-1">Posts Per Day</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={fbPerDay}
+                  onChange={(e) => setFbPerDay(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs text-zinc-400 block mb-1">Daily Post Times (comma-separated, 24h)</label>
+              <input
+                value={fbTimesStr}
+                onChange={(e) => setFbTimesStr(e.target.value)}
+                placeholder="09:00,14:00,20:00"
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs text-zinc-400 block mb-1">Fallback Hashtags (if quote has none)</label>
+              <input
+                value={fbHashtags}
+                onChange={(e) => setFbHashtags(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-300">
+              Schedule span:{' '}
+              <strong className="text-sky-300">
+                {Math.ceil(selectedIds.size / Math.max(1, fbPerDay))} day(s)
+              </strong>{' '}
+              starting {fbStartDate} ({fbPerDay} post/day).
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => !fbScheduling && setShowFbModal(false)}
+                disabled={fbScheduling}
+                className="px-4 py-2 rounded-xl bg-surface-800 text-xs text-zinc-300 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={fbScheduling}
+                onClick={async () => {
+                  const cards = gallery.filter((g) => selectedIds.has(g.id) && g.type === 'card');
+                  if (cards.length === 0) {
+                    toast('Select at least one exported card image', 'warning');
+                    return;
+                  }
+                  setFbScheduling(true);
+                  try {
+                    const times = fbTimesStr.split(',').map((t) => t.trim()).filter(Boolean);
+                    const res = await api.facebook.scheduleBatch({
+                      items: cards.map((c) => ({
+                        galleryItemId: c.id,
+                        filePath: c.filePath,
+                        quoteId: c.quoteId,
+                      })),
+                      startDate: fbStartDate,
+                      postsPerDay: fbPerDay,
+                      times,
+                      defaultHashtags: fbHashtags,
+                    });
+                    await refreshAll();
+                    setShowFbModal(false);
+                    toast(
+                      `Facebook: ${res.scheduled} scheduled${res.failed > 0 ? `, ${res.failed} failed` : ''}!`,
+                      res.failed > 0 ? 'warning' : 'success'
+                    );
+                  } catch (err: any) {
+                    toast(err?.message || 'Facebook scheduling failed. Check Settings.', 'error');
+                  } finally {
+                    setFbScheduling(false);
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs disabled:opacity-50"
+              >
+                {fbScheduling ? 'Scheduling...' : 'Schedule Batch to Facebook'}
               </button>
             </div>
           </div>

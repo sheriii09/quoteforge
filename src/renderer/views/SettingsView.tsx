@@ -38,7 +38,9 @@ export const SettingsView: React.FC = () => {
 
   const [form, setForm] = useState<Partial<AppSettings>>({});
   const [newApiKey, setNewApiKey] = useState('');
+  const [newFbToken, setNewFbToken] = useState('');
   const [testingAi, setTestingAi] = useState(false);
+  const [testingFb, setTestingFb] = useState(false);
   const [editingBrand, setEditingBrand] = useState<Partial<BrandProfile> | null>(null);
 
   useEffect(() => {
@@ -54,8 +56,14 @@ export const SettingsView: React.FC = () => {
     } else {
       delete payload.geminiApiKey;
     }
+    if (newFbToken.trim()) {
+      payload.fbPageAccessToken = newFbToken.trim();
+    } else {
+      delete payload.fbPageAccessToken;
+    }
     await api.settings.save(payload);
     setNewApiKey('');
+    setNewFbToken('');
     await refreshAll();
     toast('Settings saved!', 'success');
   };
@@ -515,6 +523,77 @@ export const SettingsView: React.FC = () => {
             )}
           </div>
         )}
+      </div>
+
+      {/* Facebook Page Auto-Scheduler */}
+      <div className="p-5 rounded-2xl bg-surface-900 border border-zinc-800 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-sky-400">Facebook Page Auto-Scheduler (Native)</h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Connect a Facebook Page to schedule batch quote cards directly to Facebook (publishes even when PC is off).
+            </p>
+          </div>
+          <button
+            disabled={testingFb}
+            onClick={async () => {
+              setTestingFb(true);
+              const res = await api.facebook.testConnection(form.fbPageId, newFbToken.trim() || undefined);
+              setTestingFb(false);
+              toast(res.message, res.ok ? 'success' : 'error');
+            }}
+            className="px-4 py-2 rounded-xl bg-sky-600/20 border border-sky-500/40 hover:bg-sky-600/30 text-sky-200 text-xs font-medium disabled:opacity-50"
+          >
+            {testingFb ? 'Testing...' : 'Test Facebook Page'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs text-zinc-400 block mb-1">Facebook Page ID</label>
+            <input
+              value={form.fbPageId || ''}
+              onChange={(e) => setForm({ ...form, fbPageId: e.target.value })}
+              placeholder="e.g., 123456789012345"
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-zinc-400 block mb-1">
+              Page Access Token {settings?.hasFbToken && <span className="text-emerald-400">(Configured)</span>}
+            </label>
+            <input
+              type="password"
+              value={newFbToken}
+              onChange={(e) => setNewFbToken(e.target.value)}
+              placeholder={settings?.hasFbToken ? '•••••••••••• (enter to replace)' : 'Paste Long-Lived Page Access Token...'}
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs text-zinc-400 block mb-1">Default Posts Per Day</label>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={form.fbPostsPerDay || 3}
+              onChange={(e) => setForm({ ...form, fbPostsPerDay: Number(e.target.value) })}
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-zinc-400 block mb-1">Daily Post Times (comma-separated, 24h)</label>
+            <input
+              value={form.fbPostTimes || '09:00,14:00,20:00'}
+              onChange={(e) => setForm({ ...form, fbPostTimes: e.target.value })}
+              placeholder="09:00,14:00,20:00"
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-zinc-800 text-xs text-zinc-100"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Brand Edit Modal */}
