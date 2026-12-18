@@ -31,20 +31,14 @@ export const SettingsView: React.FC = () => {
     setShowOnboarding,
     toast,
     confirm,
+    updateStatus,
+    setUpdateStatus,
   } = useApp();
 
   const [form, setForm] = useState<Partial<AppSettings>>({});
   const [newApiKey, setNewApiKey] = useState('');
   const [testingAi, setTestingAi] = useState(false);
   const [editingBrand, setEditingBrand] = useState<Partial<BrandProfile> | null>(null);
-  const [updateStatus, setUpdateStatus] = useState<{ status: string; message?: string; version?: string; percent?: number }>({
-    status: 'idle',
-  });
-
-  useEffect(() => {
-    const unsub = api.updater.onStatus((data) => setUpdateStatus(data));
-    return unsub;
-  }, []);
 
   useEffect(() => {
     if (settings) {
@@ -464,6 +458,7 @@ export const SettingsView: React.FC = () => {
               </button>
             )}
             <button
+              disabled={updateStatus.status === 'checking' || updateStatus.status === 'downloading'}
               onClick={async () => {
                 setUpdateStatus({ status: 'checking', message: 'Checking for updates...' });
                 const res = await api.updater.check();
@@ -472,9 +467,13 @@ export const SettingsView: React.FC = () => {
                   toast(res.message, 'info');
                 }
               }}
-              className="px-4 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-xs text-zinc-200"
+              className="px-4 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-xs text-zinc-200 disabled:opacity-50"
             >
-              Check for Updates
+              {updateStatus.status === 'downloading'
+                ? `Downloading ${updateStatus.percent ?? 0}%...`
+                : updateStatus.status === 'checking'
+                ? 'Checking...'
+                : 'Check for Updates'}
             </button>
           </div>
         </div>

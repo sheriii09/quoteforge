@@ -72,6 +72,7 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 let reminderTimer: NodeJS.Timeout | null = null;
+let lastUpdaterStatus: { status: string; message?: string; version?: string; percent?: number } = { status: 'idle' };
 
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -328,6 +329,7 @@ function setupAutoUpdater(): void {
   autoUpdater.autoInstallOnAppQuit = true;
 
   const sendStatus = (payload: { status: string; message?: string; version?: string; percent?: number }) => {
+    lastUpdaterStatus = payload;
     mainWindow?.webContents.send('updater:status', payload);
   };
 
@@ -967,6 +969,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updater:check', async () => {
     if (!app.isPackaged) {
       return { ok: false, message: 'Auto-update runs only in the packaged .exe build.' };
+    }
+    if (lastUpdaterStatus.status === 'downloading' || lastUpdaterStatus.status === 'checking') {
+      mainWindow?.webContents.send('updater:status', lastUpdaterStatus);
+      return { ok: true, message: lastUpdaterStatus.message };
+    }
+    if (lastUpdaterStatus.status === 'downloaded') {
+      mainWindow?.webContents.send('updater:status', lastUpdaterStatus);
+      return { ok: true, version: lastUpdaterStatus.version };
     }
     try {
       const s = getSettings(false);

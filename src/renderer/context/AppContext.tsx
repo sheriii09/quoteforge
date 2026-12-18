@@ -85,6 +85,10 @@ interface AppContextValue {
   toast: (message: string, type?: ToastItem['type']) => void;
   confirm: (title: string, message: string, onConfirm: () => void) => void;
   loading: boolean;
+
+  // Auto-updater persistent state
+  updateStatus: { status: string; message?: string; version?: string; percent?: number };
+  setUpdateStatus: React.Dispatch<React.SetStateAction<{ status: string; message?: string; version?: string; percent?: number }>>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -124,6 +128,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<{
+    status: string;
+    message?: string;
+    version?: string;
+    percent?: number;
+  }>({ status: 'idle' });
+
+  useEffect(() => {
+    const unsub = api.updater.onStatus((data) => setUpdateStatus(data));
+    return unsub;
+  }, []);
 
   const toast = useCallback((message: string, type: ToastItem['type'] = 'info') => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -304,6 +319,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toast,
         confirm,
         loading,
+        updateStatus,
+        setUpdateStatus,
       }}
     >
       {children}
