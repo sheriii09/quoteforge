@@ -426,6 +426,16 @@ export const GalleryView: React.FC = () => {
                       defaultHashtags: fbHashtags,
                     });
                     await refreshAll();
+                    const scheduledIds = new Set<string>(
+                      (res.results || []).filter((r: any) => r.ok).map((r: any) => String(r.galleryItemId))
+                    );
+                    if (scheduledIds.size > 0) {
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        scheduledIds.forEach((id) => next.delete(id));
+                        return next;
+                      });
+                    }
                     const firstErr = res.results?.find((r: any) => !r.ok)?.error;
                     if (res.failed > 0 && firstErr) {
                       setFbErrorMsg(firstErr);

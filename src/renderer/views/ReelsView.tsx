@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Film, FolderOpen, Music, Play, Sparkles, Volume2 } from 'lucide-react';
+import { Check, Film, FolderOpen, Music, Play, Sparkles, Volume2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { api } from '../lib/api';
+import { api, assetUrl } from '../lib/api';
 import { renderCardToDataUrl } from '../lib/cardRenderer';
 
 export const ReelsView: React.FC = () => {
@@ -20,6 +20,8 @@ export const ReelsView: React.FC = () => {
   } = useApp();
 
   const [sourceMode, setSourceMode] = useState<'editor' | 'quotes-batch' | 'gallery-all'>('editor');
+  const [selectedGalleryIds, setSelectedGalleryIds] = useState<Set<string>>(new Set());
+  const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [sizePreset, setSizePreset] = useState<'1080x1920' | '1080x1080' | '1920x1080'>('1080x1920');
   const [duration, setDuration] = useState(10);
   const [motion, setMotion] = useState<'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'parallax'>('zoom-in');
@@ -81,6 +83,7 @@ export const ReelsView: React.FC = () => {
   }, []);
 
   const galleryCards = gallery.filter((g) => g.type === 'card');
+  const selectedGalleryCards = galleryCards.filter((g) => selectedGalleryIds.has(g.id));
 
   const handleRenderReel = async () => {
     setRendering(true);
@@ -91,14 +94,15 @@ export const ReelsView: React.FC = () => {
       let renderedCount = 0;
 
       if (sourceMode === 'gallery-all') {
-        if (galleryCards.length === 0) {
-          toast('No exported cards in Gallery to animate', 'warning');
+        const targetsToRender = selectedGalleryCards;
+        if (targetsToRender.length === 0) {
+          toast('No Gallery cards selected to animate', 'warning');
           setRendering(false);
           return;
         }
-        for (let i = 0; i < galleryCards.length; i++) {
-          const card = galleryCards[i];
-          setProgressMsg(`Animating Gallery card ${i + 1} of ${galleryCards.length}...`);
+        for (let i = 0; i < targetsToRender.length; i++) {
+          const card = targetsToRender[i];
+          setProgressMsg(`Animating Gallery card ${i + 1} of ${targetsToRender.length}...`);
           let bgPng = '';
           let fgPng = '';
           let quoteText = '';
@@ -296,7 +300,14 @@ export const ReelsView: React.FC = () => {
               <label className="text-xs text-zinc-400 block mb-1">Source</label>
               <select
                 value={sourceMode}
-                onChange={(e) => setSourceMode(e.target.value as any)}
+                onChange={(e) => {
+                  const val = e.target.value as 'editor' | 'quotes-batch' | 'gallery-all';
+                  setSourceMode(val);
+                  if (val === 'gallery-all') {
+                    setSelectedGalleryIds(new Set(galleryCards.map((g) => g.id)));
+                    setShowGalleryPicker(true);
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-zinc-800 text-xs text-zinc-100"
               >
                 <option value="editor">Current Editor Card (1 Reel)</option>
@@ -304,6 +315,17 @@ export const ReelsView: React.FC = () => {
                 <option value="quotes-batch">Batch from Quote Library</option>
               </select>
             </div>
+            {sourceMode === 'gallery-all' && (
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => setShowGalleryPicker(true)}
+                  className="w-full px-3 py-2 rounded-xl bg-gold-500/15 border border-gold-500/40 hover:bg-gold-500/25 text-gold-300 text-xs font-medium"
+                >
+                  Select Cards ({selectedGalleryCards.length}/{galleryCards.length})
+                </button>
+              </div>
+            )}
             {sourceMode === 'quotes-batch' && (
               <div>
                 <label className="text-xs text-zinc-400 block mb-1">Batch Count</label>
@@ -515,13 +537,109 @@ export const ReelsView: React.FC = () => {
             {rendering
               ? 'Rendering MP4...'
               : sourceMode === 'gallery-all'
-              ? `Animate All Gallery Cards (${galleryCards.length} Reels)`
+              ? `Animate Selected Gallery Cards (${selectedGalleryCards.length} Reels)`
               : sourceMode === 'quotes-batch'
               ? `Render ${batchCount} Batch MP4 Reels`
               : 'Render MP4 Reel'}
           </button>
         </div>
       </div>
+
+      {/* Gallery Cards Picker Modal for Reels */}
+      {showGalleryPicker && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-surface-900 border border-zinc-800 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl">
+            <div className="px-6 py-4 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-zinc-100">
+                  Select Gallery Cards to Animate ({selectedGalleryCards.length} / {galleryCards.length} selected)
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  All cards are selected by default. Click any card to unselect or re-select it.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSelectedGalleryIds(new Set(galleryCards.map((g) => g.id)))}
+                  className="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-xs text-zinc-200"
+                >
+                  Select All
+                </button>
+                <button
+                  onClick={() => setSelectedGalleryIds(new Set())}
+                  className="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-xs text-zinc-400"
+                >
+                  Clear
+                </button>
+                <button
+                  onClick={() => setShowGalleryPicker(false)}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {galleryCards.length === 0 ? (
+                <div className="text-center py-12 text-sm text-zinc-500">
+                  No exported cards found in Gallery yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                  {galleryCards.map((card) => {
+                    const checked = selectedGalleryIds.has(card.id);
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedGalleryIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(card.id)) next.delete(card.id);
+                            else next.add(card.id);
+                            return next;
+                          })
+                        }
+                        className={`relative aspect-[4/5] rounded-xl overflow-hidden border-2 transition text-left ${
+                          checked
+                            ? 'border-gold-500 ring-2 ring-gold-500/35'
+                            : 'border-zinc-800 opacity-50 hover:opacity-80'
+                        }`}
+                      >
+                        <img
+                          src={assetUrl(card.filePath)}
+                          alt="Card"
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                        <div
+                          className={`absolute top-2 right-2 w-5 h-5 rounded-md flex items-center justify-center border ${
+                            checked
+                              ? 'bg-gold-500 border-gold-400 text-black'
+                              : 'bg-black/60 border-zinc-600 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-zinc-800 flex justify-end gap-2">
+              <button
+                onClick={() => setShowGalleryPicker(false)}
+                className="px-5 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-black font-semibold text-xs"
+              >
+                Done ({selectedGalleryCards.length} Selected)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

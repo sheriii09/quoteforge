@@ -1,7 +1,8 @@
+import { shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import { getQuote, getSettings, upsertPlannerItem } from './database';
+import { deleteGalleryItems, getQuote, getSettings, upsertPlannerItem } from './database';
 import { resolveAssetPath } from './paths';
 
 const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
@@ -269,12 +270,22 @@ export async function scheduleBatchToFacebook(params: {
         time: hhmm,
         platform: 'Facebook',
         quoteId: item.quoteId || null,
-        galleryItemId: item.galleryItemId,
+        galleryItemId: null,
         status: 'ready',
         notes: `FB Scheduled (ID: ${data.id})`,
         notified: false,
         createdAt: new Date().toISOString(),
       });
+
+      // Automatically remove scheduled card from Gallery & move file to Recycle Bin
+      deleteGalleryItems([item.galleryItemId]);
+      if (absPath && fs.existsSync(absPath)) {
+        try {
+          await shell.trashItem(absPath);
+        } catch {
+          try { fs.unlinkSync(absPath); } catch {}
+        }
+      }
 
       scheduled++;
       results.push({
