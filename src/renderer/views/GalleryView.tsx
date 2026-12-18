@@ -314,10 +314,10 @@ export const GalleryView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-surface-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
             <h3 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-              <CalendarClock className="w-5 h-5 text-sky-400" /> Schedule {selectedIds.size} Cards to Facebook Page
+              <CalendarClock className="w-5 h-5 text-sky-400" /> Schedule {selectedIds.size} Item(s) to Facebook Page
             </h3>
             <p className="text-xs text-zinc-400">
-              Uploads selected quote cards directly to Facebook&apos;s native scheduler. Posts will publish automatically even when your PC is off.
+              Uploads selected quote cards &amp; MP4 reels directly to Facebook&apos;s native scheduler. Posts will publish automatically even when your PC is off.
             </p>
 
             <div className="grid grid-cols-2 gap-3">
@@ -404,19 +404,20 @@ export const GalleryView: React.FC = () => {
               <button
                 disabled={fbScheduling}
                 onClick={async () => {
-                  const cards = gallery.filter((g) => selectedIds.has(g.id) && g.type === 'card');
-                  if (cards.length === 0) {
-                    toast('Select at least one exported card image', 'warning');
+                  const selectedItems = gallery.filter((g) => selectedIds.has(g.id));
+                  if (selectedItems.length === 0) {
+                    toast('Select at least one card or reel', 'warning');
                     return;
                   }
                   setFbScheduling(true);
                   setFbErrorMsg(null);
-                  setFbProgress({ current: 0, total: cards.length, percent: 0, message: 'Starting Facebook upload...' });
+                  setFbProgress({ current: 0, total: selectedItems.length, percent: 0, message: 'Starting Facebook upload...' });
                   try {
                     const times = fbTimesStr.split(',').map((t) => t.trim()).filter(Boolean);
                     const res = await api.facebook.scheduleBatch({
-                      items: cards.map((c) => ({
+                      items: selectedItems.map((c) => ({
                         galleryItemId: c.id,
+                        type: c.type,
                         filePath: c.filePath,
                         quoteId: c.quoteId,
                       })),

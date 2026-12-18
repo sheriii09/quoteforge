@@ -6,6 +6,7 @@ import { deleteGalleryItems, getQuote, getSettings, upsertPlannerItem } from './
 import { resolveAssetPath } from './paths';
 
 const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
+const GRAPH_VIDEO_BASE = 'https://graph-video.facebook.com/v21.0';
 
 export async function fetchFacebookPages(
   overrideToken?: string
@@ -83,6 +84,7 @@ export async function testFacebookConnection(
 
 export interface FbScheduleInputItem {
   galleryItemId: string;
+  type?: 'card' | 'reel';
   filePath: string;
   quoteId?: string | null;
   caption?: string;
@@ -242,16 +244,27 @@ export async function scheduleBatchToFacebook(params: {
 
       const buf = fs.readFileSync(absPath);
       const ext = path.extname(absPath).toLowerCase();
-      const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+      const isVideo = item.type === 'reel' || ext === '.mp4' || ext === '.mov';
+      const mime = isVideo
+        ? 'video/mp4'
+        : ext === '.jpg' || ext === '.jpeg'
+        ? 'image/jpeg'
+        : ext === '.webp'
+        ? 'image/webp'
+        : 'image/png';
 
       const form = new FormData();
       form.append('source', new Blob([buf], { type: mime }), path.basename(absPath));
-      if (caption) form.append('caption', caption);
+      if (caption) form.append(isVideo ? 'description' : 'caption', caption);
       form.append('published', 'false');
       form.append('scheduled_publish_time', String(unixTime));
       form.append('access_token', effectiveToken);
 
-      const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`, {
+      const endpoint = isVideo
+        ? `${GRAPH_VIDEO_BASE}/${encodeURIComponent(pageId)}/videos`
+        : `${GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`;
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         body: form,
       });
