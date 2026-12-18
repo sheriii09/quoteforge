@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { net, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -7,6 +7,22 @@ import { resolveAssetPath } from './paths';
 
 const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
 const GRAPH_VIDEO_BASE = 'https://graph-video.facebook.com/v21.0';
+
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 60_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const fn = typeof net?.fetch === 'function' ? net.fetch.bind(net) : fetch;
+    return await fn(url, { ...init, signal: controller.signal as any });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error(`Facebook upload timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function fetchFacebookPages(
   overrideToken?: string
@@ -187,12 +203,13 @@ export async function scheduleBatchToFacebook(params: {
 
   for (let i = 0; i < params.items.length; i++) {
     const item = params.items[i];
-    const pct = Math.round((i / params.items.length) * 100);
+    const isReelItem = item.type === 'reel' || /\.(mp4|mov)$/i.test(item.filePath);
+    const startPct = Math.max(1, Math.round((i / params.items.length) * 100));
     params.onProgress?.({
       current: i + 1,
       total: params.items.length,
-      percent: pct,
-      message: `Scheduling card ${i + 1} of ${params.items.length}...`,
+      percent: startPct,
+      message: `Uploading ${isReelItem ? 'reel' : 'card'} ${i + 1} of ${params.items.length}...`,
     });
     const dayOffset = Math.floor(i / perDay);
     const slotIdx = i % perDay;
@@ -264,10 +281,14 @@ export async function scheduleBatchToFacebook(params: {
         ? `${GRAPH_VIDEO_BASE}/${encodeURIComponent(pageId)}/videos`
         : `${GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`;
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        body: form,
-      });
+      const res = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          body: form,
+        },
+        90_000
+      );
       const data = (await res.json()) as any;
       if (!res.ok || data?.error) {
         throw new Error(data?.error?.message || `Facebook API error (${res.status})`);
@@ -307,12 +328,24 @@ export async function scheduleBatchToFacebook(params: {
         scheduledAt: `${dateStr} ${hhmm}`,
         fbPostId: data.id,
       });
+      params.onProgress?.({
+        current: i + 1,
+        total: params.items.length,
+        percent: Math.round(((i + 1) / params.items.length) * 100),
+        message: `Scheduled ${i + 1} of ${params.items.length}...`,
+      });
     } catch (err: any) {
       failed++;
       results.push({
         galleryItemId: item.galleryItemId,
         ok: false,
         error: err?.message || 'Failed',
+      });
+      params.onProgress?.({
+        current: i + 1,
+        total: params.items.length,
+        percent: Math.round(((i + 1) / params.items.length) * 100),
+        message: `Item ${i + 1} failed (${err?.message || 'error'})`,
       });
     }
   }
