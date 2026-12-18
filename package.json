@@ -85,7 +85,8 @@
       {
         "provider": "github",
         "owner": "sheriii09",
-        "repo": "quoteforge"
+        "repo": "quoteforge",
+        "releaseType": "release"
       }
     ]
   }
